@@ -65,9 +65,10 @@ def _unfilled_lines(entry: Entry, register: Register) -> Iterator[Finding]:
     missing = [
         label for label in register.body_labels if not _filled(label, UNFILLED).search(entry.body)
     ]
-    for label in missing:
-        yield Finding("unfilled-body-line", entry.path, None, f"needs a filled `{label}` line")
-    if not missing and UNFILLED in entry.body:
+    if missing:
+        needs = ", ".join(f"`{label}`" for label in missing)
+        yield Finding("unfilled-body-line", entry.path, None, f"needs a filled line for {needs}")
+    elif UNFILLED in entry.body:
         yield Finding("unfilled-body-line", entry.path, None, f"still holds `{UNFILLED}`")
 
 

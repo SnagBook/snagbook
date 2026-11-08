@@ -262,7 +262,7 @@ def test_debt_new_scaffolds_fill_lines_extras_and_check_fires_until_filled(
     assert "related:\nticket:\n---\n" in text
     assert "- **Where:** FILL: …\n- **Why it costs:** FILL: …\n- **Done when:** FILL: …\n" in text
     result = run("debt", "check")
-    assert result.out.count("[unfilled-body-line]") == 3
+    assert result.out.count("[unfilled-body-line]") == 1
     assert result.code == 1
     path.write_text(text.replace("FILL: …", "filled"), encoding="utf-8")
     assert run("debt", "check") == (0, "debt check: ok\n", "")
