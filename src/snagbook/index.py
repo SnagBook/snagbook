@@ -110,8 +110,11 @@ def index_text(project: Project, ledger: Ledger) -> str:
 def refuse_destruction(project: Project, ledger: Ledger, gone: str | None = None) -> None:
     """Refuse while regenerating would destroy a line below the header. `gone` is the entry
     `renumber` moves away: its row stays in the index until the move's last write."""
+    # The index first: a file is written before its row, so a row a parallel run adds has a file
+    # by the time of the listing, and is never taken for a row with no entry.
+    body = split_index(index_text(project, ledger))[1]
     present = {PurePosixPath(path).stem for path in entry_paths(project, ledger)} | {gone or ""}
-    foreign = foreign_lines(split_index(index_text(project, ledger))[1], ledger, present)
+    foreign = foreign_lines(body, ledger, present)
     if foreign:
         raise Refusal(
             f"{ledger.index}: {len(foreign)} line(s) below the header were not written by "

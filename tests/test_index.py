@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 from conftest import Result, bug, write
 
+from snagbook import index as index_module
 from snagbook.index import (
     foreign_lines,
     index_text,
@@ -24,7 +25,7 @@ from snagbook.index import (
     render_header,
     split_index,
 )
-from snagbook.project import Ledger, Project, load_entries, load_project
+from snagbook.project import Ledger, Project, entry_paths, load_entries, load_project
 from snagbook.registers import BUGS
 
 FIXTURES = Path(__file__).parent / "fixtures" / "index"
@@ -208,6 +209,25 @@ def test_an_entry_the_index_would_lose_stops_index_and_fails_check(
     assert result.code == 1
     assert "docs/bugs/BR-001.md" in result.out
     assert "[unreadable-entry]" in result.out
+
+
+def test_a_row_another_run_adds_during_the_listing_is_not_foreign(
+    repo: Path, run: Run, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    entry(repo, "BR-001")
+    run("bugs", "index")
+
+    def racing(project: Project, ledger: Ledger) -> list[str]:
+        """The listing as it stood; only then does a parallel run file BR-002 and add its row."""
+        monkeypatch.setattr(index_module, "entry_paths", entry_paths)
+        listed = entry_paths(project, ledger)
+        entry(repo, "BR-002")
+        row = "| [BR-002](bugs/BR-002.md) | low | parser | a title | 2026-01-02 |\n"
+        write(repo, INDEX, read(repo).decode().replace("\n## Partially", f"{row}\n## Partially", 1))
+        return listed
+
+    monkeypatch.setattr(index_module, "entry_paths", racing)
+    assert run("bugs", "index").code == 0
 
 
 def test_a_conflict_spanning_header_and_body_is_refused(repo: Path, run: Run) -> None:
