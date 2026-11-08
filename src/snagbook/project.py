@@ -8,6 +8,7 @@ import os
 import secrets
 import stat
 import subprocess
+import time
 import tomllib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -18,6 +19,8 @@ from snagbook.grammar import EntryError
 from snagbook.registers import REGISTERS, TAG, Entry, Register, parse_entry
 
 CONFIG = "snagbook.toml"
+_REPLACE_ATTEMPTS = 5
+_REPLACE_PAUSE = 0.05
 
 
 class Refusal(Exception):
@@ -124,6 +127,19 @@ def read_text(root: Path, relative: str, *, raw: bool = False) -> str:
     return text if raw else text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def _replace(temp: Path, target: Path) -> None:
+    """`os.replace`, again after a pause on `PermissionError`: Windows refuses it for a moment
+    while another process holds the target, as two `new` runs regenerating the index do."""
+    for _ in range(_REPLACE_ATTEMPTS - 1):
+        try:
+            os.replace(temp, target)
+        except PermissionError:
+            time.sleep(_REPLACE_PAUSE)
+        else:
+            return
+    os.replace(temp, target)
+
+
 def write_within(root: Path, relative: str, data: bytes, *, exclusive: bool = False) -> None:
     """The only writer of files. A temp file beside the target, created `0o666` so the umask
     applies, then renamed over it keeping an existing target's mode, or, when `exclusive`, linked
@@ -140,7 +156,7 @@ def write_within(root: Path, relative: str, data: bytes, *, exclusive: bool = Fa
         else:
             if target.exists():
                 os.chmod(temp, stat.S_IMODE(os.stat(target).st_mode))
-            os.replace(temp, target)
+            _replace(temp, target)
     finally:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(temp)

@@ -8,6 +8,7 @@ from __future__ import annotations
 import os
 import stat
 import subprocess
+import time
 from pathlib import Path
 from typing import Any
 
@@ -272,6 +273,46 @@ def test_write_within_creates_directories_and_keeps_lf(repo: Path) -> None:
 
 
 @POSIX_ONLY
+def flaky_replace(monkeypatch: pytest.MonkeyPatch, refusals: float) -> list[float]:
+    """`os.replace` refusing its first `refusals` calls; the list holds each pause taken."""
+    real = os.replace
+    calls = [0]
+    pauses: list[float] = []
+
+    def replacing(source: Path, target: Path) -> None:
+        calls[0] += 1
+        if calls[0] <= refusals:
+            raise PermissionError(13, "Access is denied")
+        real(source, target)
+
+    monkeypatch.setattr(os, "replace", replacing)
+    monkeypatch.setattr(time, "sleep", pauses.append)
+    return pauses
+
+
+def test_a_transient_refusal_of_the_replace_is_retried(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(repo, "docs/index.md", "old\n")
+    pauses = flaky_replace(monkeypatch, 2)
+    write_within(repo, "docs/index.md", b"new\n")
+    assert (repo / "docs/index.md").read_bytes() == b"new\n"
+    assert pauses == [0.05, 0.05]
+    assert os.listdir(repo / "docs") == ["index.md"]
+
+
+def test_a_lasting_refusal_of_the_replace_is_raised_after_the_bound(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write(repo, "docs/index.md", "old\n")
+    pauses = flaky_replace(monkeypatch, float("inf"))
+    with pytest.raises(PermissionError):
+        write_within(repo, "docs/index.md", b"new\n")
+    assert len(pauses) == 4
+    assert (repo / "docs/index.md").read_bytes() == b"old\n"
+    assert os.listdir(repo / "docs") == ["index.md"]
+
+
 def test_write_within_keeps_an_existing_files_mode(repo: Path) -> None:
     path = write(repo, "tool.sh", "old\n")
     path.chmod(0o755)
