@@ -1,6 +1,6 @@
 """The repository gate: nothing a word list names may reach this repository.
 
-    gate.py LIST... [--text FILE]... [--quarantine REF]...
+    gate.py LIST... [--text FILE]...
     gate.py --prove LIST...
 
 A list is one `pattern<TAB>sample` per line; each pattern is a Python regular expression, matched
@@ -9,14 +9,11 @@ messages, authors and patches of every commit any ref reaches, and each `--text`
 pull request's body. A list exempts only itself and `LICENSE`, by path, in the tree and in patches;
 messages are read from every commit. A missing or empty list is a failure, never a pass.
 
-`--quarantine REF` names a full ref, such as `refs/heads/notes`, whose content may hold what the
-lists forbid because it never leaves this clone: of it the gate reads nothing but whether any of
-its commits is reachable from another ref, `HEAD` included, and fails if one is.
-
 `--prove` seeds each line's sample into a throwaway repository three ways, in the tree, in history
 only, and in a commit message only (in swapped case), and requires a failure each time; a clean
-repository holding the list must pass, an empty list must be refused, and a quarantined ref must
-pass alone and fail once another ref reaches it.
+repository holding the list must pass, and an empty list must be refused. For each list it also
+seeds the first sample as a hit in the second list given, which must be caught, and as a hit in a
+real run of this file, which must exit non-zero.
 
 A match is reported by where it is and by the list line, never by the matched text.
 """
@@ -104,29 +101,14 @@ def tree(top: Path, exempt: list[str]) -> list[tuple[str, str]]:
     return sources
 
 
-def readable_refs(top: Path, quarantine: list[str]) -> list[str]:
-    """Every ref outside quarantine, and `HEAD` when it names a commit. Refused, and failed: a
-    quarantined name that is no ref, or a quarantined ref another ref reaches."""
+def readable_refs(top: Path) -> list[str]:
+    """Every ref, and `HEAD` when it names a commit."""
     refs = git(top, "for-each-ref", "--format=%(refname)").split()
-    for name in quarantine:
-        if name not in refs:
-            raise Refused(f"--quarantine {name!r} is not a ref")
-    kept = [ref for ref in refs if ref not in quarantine]
     try:
         git(top, "rev-parse", "--verify", "--quiet", "HEAD^{commit}")
     except Refused:  # an unborn branch
-        return kept
-    return [*kept, "HEAD"]
-
-
-def quarantine_leaks(top: Path, quarantine: list[str], kept: list[str]) -> list[str]:
-    leaks = []
-    for name in quarantine:
-        total = git(top, "rev-list", "--count", name)
-        alone = git(top, "rev-list", "--count", name, "--not", *kept)
-        if total != alone:
-            leaks.append(f"quarantined {name!r} has commits another ref reaches")
-    return leaks
+        return refs
+    return [*refs, "HEAD"]
 
 
 def history(top: Path, refs: list[str], exempt: list[str]) -> list[tuple[str, str]]:
@@ -143,13 +125,13 @@ def history(top: Path, refs: list[str], exempt: list[str]) -> list[tuple[str, st
     return sources
 
 
-def find(top: Path, lists: list[Path], texts: list[Path], quarantine: list[str]) -> list[str]:
+def find(top: Path, lists: list[Path], texts: list[Path]) -> list[str]:
     """Every failure in the repository at `top`: one line per match, each naming where."""
     top = top.resolve()
     loaded = [(listed, load(listed)) for listed in lists]
     extra = [(f"text {str(text)!r}", read(text)) for text in texts]
-    refs = readable_refs(top, quarantine)
-    failures = quarantine_leaks(top, quarantine, refs)
+    refs = readable_refs(top)
+    failures = []
     for listed, words in loaded:
         exempt = exempt_paths(top, listed)
         sources = [*tree(top, exempt), *history(top, refs, exempt), *extra]
@@ -171,25 +153,37 @@ def seeded(scratch: Path, listed: Path) -> Path:
 
 
 def caught(top: Path, number: int) -> bool:
-    failures = find(top, [top / "words.tsv"], [], [])
+    failures = find(top, [top / "words.tsv"], [])
     return any(failure.endswith(f"words.tsv:{number}") for failure in failures)
 
 
-def prove_quarantine(top: Path, listed: Path, number: int, sample: str) -> list[str]:
-    problems = []
-    git(top, "switch", "-q", "--orphan", "side")
+def prove_second_list(scratch: Path, listed: Path, number: int, sample: str) -> list[str]:
+    """The sample seeded as a hit only the second list given can name."""
+    first = scratch / "first.tsv"
+    first.write_text("never-in-a-seed\tnever-in-a-seed\n", encoding="utf-8")
+    top = seeded(scratch, listed)
     (top / "seed.txt").write_text(sample, encoding="utf-8")
     git(top, "add", "seed.txt")
-    git(top, "commit", "-q", "-m", "side")
-    git(top, "switch", "-q", "main")
-    if find(top, [top / "words.tsv"], [], ["refs/heads/side"]):
-        problems.append(f"{listed}: a quarantined ref no other ref reaches fails")
-    if not caught(top, number):
-        problems.append(f"{listed}: the sample on a ref not quarantined passes")
-    git(top, "branch", "-q", "-f", "side", "main")
-    if not find(top, [top / "words.tsv"], [], ["refs/heads/side"]):
-        problems.append(f"{listed}: a quarantined ref that main reaches passes")
-    return problems
+    second = f"words.tsv:{number}"
+    if any(failure.endswith(second) for failure in find(top, [first, top / "words.tsv"], [])):
+        return []
+    return [f"{listed}:{number}: a hit in the second list given passes"]
+
+
+def prove_exit(scratch: Path, listed: Path, number: int, sample: str) -> list[str]:
+    """The sample seeded as a hit, through a real run of this file: exit code and all."""
+    top = seeded(scratch, listed)
+    (top / "seed.txt").write_text(sample, encoding="utf-8")
+    git(top, "add", "seed.txt")
+    done = subprocess.run(
+        [sys.executable, "-I", __file__, "words.tsv"],
+        cwd=top,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        timeout=120,
+        check=False,
+    )
+    return [] if done.returncode == 1 else [f"{listed}:{number}: a hit exits {done.returncode}"]
 
 
 def prove(lists: list[Path]) -> list[str]:
@@ -216,7 +210,7 @@ def prove(lists: list[Path]) -> list[str]:
         for listed in lists:
             words = load(listed)
             top = seeded(scratch, listed)
-            if find(top, [top / "words.tsv"], [], []):
+            if find(top, [top / "words.tsv"], []):
                 problems.append(f"{listed}: a clean repository holding the list fails")
             for number, _, sample in words:
                 top = seeded(scratch, listed)
@@ -234,7 +228,8 @@ def prove(lists: list[Path]) -> list[str]:
                 if not caught(top, number):
                     problems.append(f"{listed}:{number}: the sample in a message passes")
             number, _, sample = words[0]
-            problems += prove_quarantine(seeded(scratch, listed), listed, number, sample)
+            problems += prove_second_list(scratch, listed, number, sample)
+            problems += prove_exit(scratch, listed, number, sample)
     return problems
 
 
@@ -242,15 +237,17 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="gate.py")
     parser.add_argument("lists", nargs="+", type=Path)
     parser.add_argument("--text", action="append", default=[], type=Path)
-    parser.add_argument("--quarantine", action="append", default=[])
     parser.add_argument("--prove", action="store_true")
     args = parser.parse_args(argv)
     try:
         if args.prove:
-            failures = prove(args.lists)
-        else:
-            top = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
-            failures = find(top, args.lists, args.text, args.quarantine)
+            # Not the hit path below: a broken one must not also silence the proof that says so.
+            if problems := prove(args.lists):
+                raise Refused("the proof failed: " + "; ".join(problems))
+            print("gate: proved", file=sys.stderr)
+            return 0
+        top = Path(git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
+        failures = find(top, args.lists, args.text)
     except Refused as refusal:
         print(f"gate: refused: {refusal}", file=sys.stderr)
         return 2
@@ -258,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"gate: {failure}", file=sys.stderr)
     if failures:
         return 1
-    print("gate: ok" if not args.prove else "gate: proved", file=sys.stderr)
+    print("gate: ok", file=sys.stderr)
     return 0
 
 

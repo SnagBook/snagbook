@@ -148,9 +148,9 @@ jobs:
           HOME: ${{ runner.temp }}/run-home
         run: snagbook bugs check --base origin/main
 
-  # Nothing from a private project may reach this repository: the gate reads every tracked file
-  # and every ref's history, so it needs the whole history, and it proves its own list fails
-  # where it must before its pass counts for anything.
+  # The gate reads every tracked file and every ref's history, so it needs the whole history.
+  # `--prove` shows only this: each sample of the list fails when seeded in the tree, in history or
+  # in a message, a hit in a second list fails, and a hit exits non-zero.
   gate:
     name: Repository gate
     runs-on: ubuntu-latest

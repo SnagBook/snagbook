@@ -3,7 +3,6 @@ the real parser accepts, so a skill copied away from this repository cannot drif
 
 from __future__ import annotations
 
-import hashlib
 import re
 import shlex
 from pathlib import Path
@@ -26,12 +25,6 @@ TEXT_IS_DATA = (
 )
 AGENT_TOOLS = ("Read", "Grep", "Glob", "Bash", "Edit", "Write", "Agent", "Skill", "TodoWrite")
 ABSENT = ("uvx", "pip install", "claude")
-# Three product names no skill may hold, by digest because this file is tracked too.
-ABSENT_DIGESTS = {
-    "dcb24ec918309bbda3aa7d1ad0d74d07f8dbfb6adcde377ad1b828c8a1ca1b64",
-    "316f900e2ed60820703bb513fe39f31497878370f3881b0ee6f8c5a3af276a13",
-    "530ddf6e6ba7e0271b4ed2f2a6f442db10b17b0c1e5a3e9e23436c538a9b6c5d",
-}
 
 _FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
 _COMMAND_SPAN = re.compile(r"(?<!`)`(snagbook (?:bugs|debt) [^`]*)`(?!`)")
@@ -102,8 +95,6 @@ def test_a_skill_names_no_tool_installer_or_other_product(skill: str) -> None:
     text = text_of(skill)
     assert [tool for tool in AGENT_TOOLS if f"`{tool}`" in text] == []
     assert [word for word in ABSENT if word in text.lower()] == []
-    digests = {hashlib.sha256(w.encode()).hexdigest() for w in re.findall("[a-z]+", text.lower())}
-    assert digests.isdisjoint(ABSENT_DIGESTS)
 
 
 @pytest.mark.parametrize("skill", SKILLS)
