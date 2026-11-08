@@ -107,9 +107,10 @@ def index_text(project: Project, ledger: Ledger) -> str:
     return read_text(project.root, ledger.index, raw=True)
 
 
-def refuse_destruction(project: Project, ledger: Ledger) -> None:
-    """Refuse while regenerating would destroy a line below the header."""
-    present = {PurePosixPath(path).stem for path in entry_paths(project, ledger)}
+def refuse_destruction(project: Project, ledger: Ledger, gone: str | None = None) -> None:
+    """Refuse while regenerating would destroy a line below the header. `gone` is the entry
+    `renumber` moves away: its row stays in the index until the move's last write."""
+    present = {PurePosixPath(path).stem for path in entry_paths(project, ledger)} | {gone or ""}
     foreign = foreign_lines(split_index(index_text(project, ledger))[1], ledger, present)
     if foreign:
         raise Refusal(
@@ -119,10 +120,10 @@ def refuse_destruction(project: Project, ledger: Ledger) -> None:
         )
 
 
-def regenerate(project: Project, ledger: Ledger) -> bool:
+def regenerate(project: Project, ledger: Ledger, gone: str | None = None) -> bool:
     """Write the header as it stands and the body as the entry files render it; `False`, and
     nothing written, when the body is already that."""
-    refuse_destruction(project, ledger)
+    refuse_destruction(project, ledger, gone)
     body = render_body(load_entries(project, ledger), ledger)
     text = index_text(project, ledger)
     header, current = split_index(text)

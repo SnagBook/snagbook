@@ -84,6 +84,27 @@ def _new(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
     return 0
 
 
+def _renumber(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
+    old = args.old
+    moved = write.renumber(project, ledger, old, fetch=not args.no_fetch)
+    if moved.warning:
+        emit(f"snagbook: warning: {moved.warning}", stream=sys.stderr)
+    if moved.unswept:
+        files = ", ".join(f"{path} ({why})" for path, why in moved.unswept)
+        raise Unfinished(
+            f"{old} is not moved yet: {moved.new} is written, but the sweep could not rewrite "
+            f"{files}, so {old}.md stays; once they can be written, run "
+            f"`snagbook {ledger.register.name} renumber {old}` again"
+        )
+    if moved.new is None:
+        emit(f"{old} has no entry file and nothing mentions it: nothing to move")
+    elif moved.folded:
+        emit(f"{old} folded into {moved.new}, which held its text but for `id:`")
+    else:
+        emit(f"{old} moved to {moved.new}")
+    return 0
+
+
 def _add_new(commands: Any, register: Register) -> None:
     """`new`, its options read off the register: a key the template leaves a line for is an
     option, required where a live entry requires it, with the key's vocabulary as choices."""
@@ -107,6 +128,10 @@ def build_parser() -> argparse.ArgumentParser:
     for name, register in REGISTERS.items():
         commands = registers.add_parser(name).add_subparsers(dest="command", required=True)
         _add_new(commands, register)
+        mover = commands.add_parser("renumber", help="move an entry to a free number")
+        mover.add_argument("old", metavar="OLD")
+        mover.add_argument("--no-fetch", action="store_true", help="do not fetch origin first")
+        mover.set_defaults(handler=_renumber)
         rebuild = commands.add_parser("index", help="rewrite the index body from the entry files")
         rebuild.set_defaults(handler=_index)
         checker = commands.add_parser("check", help="report what is wrong; never writes")

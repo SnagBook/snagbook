@@ -68,6 +68,13 @@ def test_new_works_with_no_commits(repo: Path, run: Run) -> None:
     assert run("bugs", "check").code == 0
 
 
+def test_new_works_on_a_detached_head(repo: Path, run: Run) -> None:
+    commit("root")
+    git("switch", "-q", "--detach")
+    assert new(run) == (0, "docs/bugs/BR-001.md\n", "")
+    assert run("bugs", "check").code == 0
+
+
 def test_a_file_on_another_local_branch_is_passed(repo: Path, run: Run) -> None:
     commit("root")
     on_branch("other", "docs/bugs/BR-004.md")
@@ -214,18 +221,15 @@ def test_a_hung_remote_times_out_and_files(
 
 
 def sleepers() -> set[int]:
-    """Every process whose command ends `sleep 30`, git's `remote-ext` helper and its `sleep`:
-    both outlive the killed fetch."""
+    """git's `remote-ext` helpers for this transport and their children: the two processes that
+    outlive the killed fetch."""
     listed = subprocess.run(
-        ["ps", "-A", "-o", "pid=", "-o", "args="], capture_output=True, check=True
+        ["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "args="], capture_output=True, check=True
     )
-    return {
-        int(pid)
-        for pid, _, args in (
-            line.strip().partition(" ") for line in listed.stdout.decode().splitlines()
-        )
-        if args.strip().endswith("sleep 30")
-    }
+    rows = [line.split(None, 2) for line in listed.stdout.decode().splitlines()]
+    rows = [row for row in rows if len(row) == 3]
+    helpers = {row[0] for row in rows if row[2].endswith("remote-ext origin sleep 30")}
+    return {int(row[0]) for row in rows if row[0] in helpers or row[1] in helpers}
 
 
 def test_a_fetch_timeout_is_a_warning(
@@ -305,6 +309,11 @@ def symlink_named_like_an_entry(root: Path) -> tuple[str, ...]:
     return ()
 
 
+def directory_named_like_an_entry(root: Path) -> tuple[str, ...]:
+    (root / "docs/bugs/BR-002.md").mkdir(parents=True)
+    return ()
+
+
 def foreign_index(root: Path) -> tuple[str, ...]:
     write(root, "docs/bug-reports.md", "# Bugs\n\n## Open (1)\n\n| [BR-009](bugs/BR-009.md) |\n")
     return ()
@@ -316,11 +325,20 @@ def foreign_index(root: Path) -> tuple[str, ...]:
         (unknown_tag, "a title", "'evals' is not in `tags.allowed`"),
         (unparsable_sibling, "a title", "docs/bugs/BR-001.md: no `---` frontmatter"),
         (symlink_named_like_an_entry, "a title", "docs/bugs/BR-002.md"),
+        (directory_named_like_an_entry, "a title", "docs/bugs/BR-002.md: is not a regular file"),
         (foreign_index, "a title", "not written by snagbook"),
         (lambda root: (), "a title\nsource: injected", "one line"),
         (lambda root: (), "a title\u2028source: injected", "one line"),
     ],
-    ids=["unknown-tag", "sibling", "symlink", "foreign-index", "newline", "line-separator"],
+    ids=[
+        "unknown-tag",
+        "sibling",
+        "symlink",
+        "directory",
+        "foreign-index",
+        "newline",
+        "line-separator",
+    ],
 )
 def test_refused_with_nothing_written(
     repo: Path, run: Run, layout: Callable[[Path], tuple[str, ...]], title: str, said: str
