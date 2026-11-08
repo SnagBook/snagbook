@@ -16,10 +16,10 @@ from snagbook.grammar import EntryError, bare_list, iso_date, split, unquote
 # decimal digit, Arabic-Indic ones included.
 DIGITS = "[0-9]{3,}"
 ANY_ID = re.compile(rf"(?:BR|TD)-{DIGITS}")
-_TAG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+TAG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 # What each list's items must look like; a list not named here holds free text.
 _IDS = (ANY_ID, "an identifier")
-_ITEMS = {"related": _IDS, "blocked_by": _IDS, "tags": (_TAG, "a lower-case hyphenated tag")}
+_ITEMS = {"related": _IDS, "blocked_by": _IDS, "tags": (TAG, "a lower-case hyphenated tag")}
 _FREE = (re.compile(r".+", re.DOTALL), "")
 
 EVIDENCE_LABEL = "**What this evidence does not establish:**"

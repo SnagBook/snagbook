@@ -20,6 +20,22 @@ class Result(NamedTuple):
     err: str
 
 
+def bug(identifier: str, status: str = "open", title: str = "a title") -> str:
+    """An entry's text that parses; a void one carries no severity or area, as real ones do."""
+    level = "" if status == "void" else "severity: low\narea: parser\n"
+    return (
+        f"---\nid: {identifier}\ntitle: {title}\nstatus: {status}\n{level}found: 2026-01-02\n---\n"
+    )
+
+
+def write(root: Path, relative: str, text: str) -> Path:
+    """Write `text` at `relative` under `root`, LF exactly, creating its directories."""
+    path = root / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(text.encode("utf-8"))
+    return path
+
+
 @pytest.fixture
 def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """A fresh repository on `main`, the working directory inside it. `HOME` is private and no
