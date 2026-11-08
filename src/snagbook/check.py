@@ -35,6 +35,10 @@ class Finding:
     line: int | None
     message: str
 
+    def __post_init__(self) -> None:
+        if self.rule not in ALL_RULES:
+            raise ValueError(f"{self.rule!r} is not in ALL_RULES, so it has no case")
+
 
 def _unreadable(path: str, error: EntryError) -> Finding:
     """The error's own `path:line: ` prefix, when it has one, becomes the finding's place."""

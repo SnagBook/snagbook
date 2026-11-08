@@ -14,7 +14,7 @@ from typing import NamedTuple
 import pytest
 from conftest import Result, bug, git, write
 
-from snagbook.check import ALL_RULES, run_checks
+from snagbook.check import ALL_RULES, Finding, run_checks
 from snagbook.index import regenerate
 from snagbook.project import Project, load_project
 from snagbook.registers import EVIDENCE_LABEL, EVIDENCE_PLACEHOLDER
@@ -246,19 +246,8 @@ CASES: dict[str, Case] = {
 
 
 def test_every_rule_has_a_case() -> None:
-    assert (
-        set(CASES)
-        == set(ALL_RULES)
-        == {
-            "unreadable-entry",
-            "evidence-boundary",
-            "foreign-index-content",
-            "stale-index",
-            "dangling-mention",
-            "entry-removed",
-            "tag-vocabulary",
-        }
-    )
+    assert set(CASES) == set(ALL_RULES)
+    assert ALL_RULES
     assert len(ALL_RULES) == len(set(ALL_RULES))
     exceptions = {rule for rule, case in CASES.items() if case.source == "stated exception"}
     assert exceptions == {"evidence-boundary", "tag-vocabulary"}
@@ -268,6 +257,11 @@ def test_every_rule_has_a_case() -> None:
         "a reproduced run",
         "stated exception",
     }
+
+
+def test_a_finding_refuses_a_rule_outside_the_list() -> None:
+    with pytest.raises(ValueError, match="brand-new-rule"):
+        Finding("brand-new-rule", "a/path.md", None, "a message")
 
 
 FIRES = [(rule, build) for rule, case in CASES.items() for build in case.fires]
