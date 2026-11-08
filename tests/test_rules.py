@@ -309,6 +309,13 @@ def test_the_human_format_and_the_summary(repo: Path, run: Run) -> None:
     assert (result.code, result.err) == (1, "")
 
 
+def test_a_users_grep_colour_hides_no_mention(repo: Path, run: Run) -> None:
+    ledger(repo)
+    write(repo, "notes.md", "see BR-009\n")
+    git("config", "color.grep", "always")
+    assert checked(run) == (1, ["dangling-mention"])
+
+
 def test_a_clean_ledger_says_so(repo: Path, run: Run) -> None:
     ledger(repo)
     assert run("bugs", "check") == (0, "bugs check: ok\n", "")

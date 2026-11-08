@@ -18,7 +18,9 @@ _MATCH = re.compile(r"([^\0]*)\0([0-9]+)\0([^\n]*)\n")
 
 
 def _grep(project: Project, *args: str) -> subprocess.CompletedProcess[str]:
-    done = git(project.root, *_CONFIG, "grep", "--untracked", "-I", "-z", *args)
+    # `--no-color` too: `color.grep=always` wins over `color.ui=false`, and every match would then
+    # fail the parse in silence.
+    done = git(project.root, *_CONFIG, "grep", "--no-color", "--untracked", "-I", "-z", *args)
     # Exit 1 is no match; stderr naming a file git could not read is not a failure.
     if done.returncode not in (0, 1):
         raise Refusal(f"`git grep` failed with exit {done.returncode}: {done.stderr.strip()}")
