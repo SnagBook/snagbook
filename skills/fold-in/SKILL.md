@@ -21,8 +21,17 @@ control.
 1. Name the topics the work touches. Run `snagbook tagged` with no arguments: it lists every tag
    in use with its count per register, which is the vocabulary to choose from. Its counts cover
    every status, so a count can be larger than what the next command lists.
-2. Run `snagbook tagged <tag>` for each topic. It lists the live entries of both registers that
-   carry the tag, bugs and debt together, most important first.
+2. Ask for each topic. The tag goes through a quoted heredoc, so the shell reads it as data.
+
+```bash
+IFS= read -r tag <<'TAG'
+<tag>
+TAG
+snagbook tagged "$tag"
+```
+
+   It lists the live entries of both registers that carry the tag, bugs and debt together, most
+   important first.
 3. Read each entry that looks adjacent, and propose to the user which of them this plan could
    close, with a reason for each. Prefer an entry that the work would already edit around; leave
    an entry whose own end state is far from this plan's. An entry with the gate `decision` needs
@@ -33,8 +42,17 @@ control.
 
 ## About to edit files
 
-1. Run `snagbook debt touching <path>` with the paths about to change. It prints the open debt
-   whose `paths` overlap them.
+1. Ask for each path about to change. A file name can hold `$(...)` or a `$`, so it goes through
+   a quoted heredoc and the shell reads it as data.
+
+```bash
+IFS= read -r target <<'TARGET'
+<path>
+TARGET
+snagbook debt touching "$target"
+```
+
+   It prints the open debt whose `paths` overlap it.
 2. Propose what is cheap to fold into this change, the entries with the gate `touch` first, and
    say what each adds to the change. Do not propose one that would need a plan of its own.
 3. Fold in only what the user agrees to.

@@ -14,11 +14,10 @@ suggested fix is a hypothesis, not a task.
 
 1. Reproduce before writing. Run the failing thing and keep the raw output; an entry whose
    "before" nobody observed is an entry nobody can trust.
-2. Allocate the entry. Each free-text field goes through its own quoted heredoc, so the shell
-   reads it as data; in double quotes, a backtick in a title would run as a command, and an
-   unquoted area breaks at its first space. One heredoc per field, never one for two: a title equal
-   to the delimiter would otherwise run the next field as a command, whereas with its own heredoc
-   it runs only the delimiter word and fails.
+2. Allocate the entry. Every value that is not one of the choices printed in the command goes through its own
+   quoted heredoc, one per value and never one for two, so the shell reads it as data: a file name
+   or a word from an entry can hold `$(...)` or a backtick, and on the command line it would run. A
+   value equal to its delimiter then runs only that word, and the command fails.
 
 ```bash
 IFS= read -r title <<'TITLE'

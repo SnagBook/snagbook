@@ -31,6 +31,9 @@ _COMMAND_SPAN = re.compile(r"(?<!`)`(snagbook (?:(?:bugs|debt) |tagged)[^`]*)`(?
 _PLACEHOLDER = re.compile(r"<([^<>|]+)[^<>]*>")
 # The title's text in double quotes; `"$title"`, the variable the heredoc fills, is not.
 _DOUBLE_QUOTED_TITLE = re.compile(r'snagbook (?:bugs|debt) new +"(?!\$title")')
+_HEREDOC = re.compile(r"<<'(\w+)'\n.*?^\1\n", re.MULTILINE | re.DOTALL)
+# Outside a quoted heredoc: an open `<placeholder>`, a bare `$variable`, an upper-case stand-in.
+_VALUE_ON_THE_LINE = re.compile(r'<[^<>|]+>|(?<!")\$\w+|\b[A-Z]{3,}\b')
 
 
 def text_of(skill: str) -> str:
@@ -107,12 +110,11 @@ def test_no_skill_models_a_double_quoted_title(skill: str) -> None:
     assert _DOUBLE_QUOTED_TITLE.search(text_of(skill)) is None
 
 
-@pytest.mark.parametrize("skill", ["file-bug", "file-debt"])
-def test_each_free_text_field_has_its_own_quoted_heredoc(skill: str) -> None:
-    text = text_of(skill)
-    for field in ("title", "area"):
-        assert f"IFS= read -r {field} <<'{field.upper()}'\n" in text
-        assert f'"${field}"' in text
+@pytest.mark.parametrize("skill", SKILLS)
+def test_every_value_reaches_a_command_through_a_quoted_heredoc(skill: str) -> None:
+    rest = _HEREDOC.sub("\n", text_of(skill))
+    assert "<<" not in rest
+    assert [c for c in commands_in(rest) if _VALUE_ON_THE_LINE.search(c)] == []
 
 
 @pytest.mark.parametrize("skill", SKILLS)
@@ -124,7 +126,7 @@ def test_close_bug_carries_the_four_collision_steps_in_order() -> None:
     text = one_line(text_of("close-bug"))
     steps = [
         "1. `git merge --abort`.",
-        "2. `snagbook bugs renumber OLD`.",
+        "2. Renumber the entry, its number read as data:",
         "3. Commit it.",
         "4. Merge again. Only the index conflicts: run `snagbook bugs index`, `git add` it, "
         "commit.",

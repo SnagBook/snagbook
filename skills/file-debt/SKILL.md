@@ -19,20 +19,28 @@ suggested fix is a hypothesis, not a task.
    product work, or a step of a design already approved. A bug whose remedy is structural stays a
    bug: a debt entry may name it in `--related`, or wait on it with `--blocked-by`, and never
    restates it.
-2. Allocate the entry. `title` and `area` are free text and can hold anything, so each goes
-   through its own quoted heredoc, one per field and never one for two: a title equal to the
-   delimiter would otherwise run the next field as a command, whereas with its own heredoc it
-   runs only the delimiter word and fails. `category` and `gate` are single plain words and are
-   written as they are.
+2. Allocate the entry. Every value that is not one of the choices printed in the command goes through its own
+   quoted heredoc, one per value and never one for two, so the shell reads it as data: a file name
+   or a word from an entry can hold `$(...)` or a backtick, and on the command line it would run. A
+   value equal to its delimiter then runs only that word, and the command fails.
 
 ```bash
 IFS= read -r title <<'TITLE'
 <title text>
 TITLE
+IFS= read -r category <<'CATEGORY'
+<category>
+CATEGORY
 IFS= read -r area <<'AREA'
 <area>
 AREA
-snagbook debt new "$title" --category <category> --area "$area" --impact <high|medium|low> --size <XS|S|M|L|XL> --gate <gate> --paths <path>
+IFS= read -r gate <<'GATE'
+<gate>
+GATE
+IFS= read -r target <<'TARGET'
+<path>
+TARGET
+snagbook debt new "$title" --category "$category" --area "$area" --impact <high|medium|low> --size <XS|S|M|L|XL> --gate "$gate" --paths "$target"
 ```
 
    The command writes the entry skeleton and regenerates the index, and prints the path of the
@@ -48,8 +56,8 @@ snagbook debt new "$title" --category <category> --area "$area" --impact <high|m
    - `--size` is `XS` for one file and under about 30 lines; `S` for up to about 3 files or 150
      lines; `M` for up to about 10 files or 600 lines, about a day; `L` for several days, which
      needs a plan; `XL` for several changes.
-   - `--paths` lists the repository paths the entry lives in, so that `snagbook debt touching
-     <path>` can find it. When a change moves or deletes a file an open entry names, that change
+   - `--paths` lists the repository paths the entry lives in, so that `touching` can find it; a
+     further path takes its own heredoc and variable. When a change moves or deletes a file an open entry names, that change
      repoints or closes the entry; `check` reports `dead-path` until it does.
    - Tags (`--tags`, optional): run `snagbook tagged`, which lists every tag in use with its
      count per register, and reuse one rather than coining a new spelling. The counts cover every
