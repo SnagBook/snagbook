@@ -149,8 +149,9 @@ def run_checks(project: Project, ledger: Ledger, base: str | None) -> list[Findi
     skip = scan.marked(project) | {ledger.index}
     for identifier, places in scan.mentions(project, ledger.register, skip=skip).items():
         if identifier not in present:
-            message = f"{identifier} has no entry file {ledger.directory}/{identifier}.md"
-            findings.extend(Finding("dangling-mention", *place, message) for place in places)
+            count = f"(referenced {len(places)} time(s))"
+            message = f"mentions {identifier}, which has no entry file {count}"
+            findings.append(Finding("dangling-mention", *min(places), message))
     if base is not None:
         # Compared with the listing by exact name: a rename in case alone is a removal.
         for path in sorted(fork_entries(project, ledger, base) - set(paths)):

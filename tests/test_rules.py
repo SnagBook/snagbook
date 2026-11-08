@@ -303,7 +303,8 @@ def test_the_human_format_and_the_summary(repo: Path, run: Run) -> None:
         "file\n"
         "docs/bug-reports.md:31: [foreign-index-content] not written by snagbook, and `index` "
         "refuses to destroy it: 'kept by hand'\n"
-        "notes.md:2: [dangling-mention] BR-009 has no entry file docs/bugs/BR-009.md\n"
+        "notes.md:2: [dangling-mention] mentions BR-009, which has no entry file (referenced 1 "
+        "time(s))\n"
         "bugs check: 3 finding(s)\n"
     )
     assert (result.code, result.err) == (1, "")
@@ -314,6 +315,22 @@ def test_a_users_grep_colour_hides_no_mention(repo: Path, run: Run) -> None:
     write(repo, "notes.md", "see BR-009\n")
     git("config", "color.grep", "always")
     assert checked(run) == (1, ["dangling-mention"])
+
+
+def test_a_dangling_identifier_is_one_finding_with_its_count(repo: Path, run: Run) -> None:
+    ledger(repo)
+    write(repo, "a.md", "see BR-009\nnothing here\nand BR-009 again\n")
+    write(repo, "b.md", "BR-009 once more\n")
+    result = run("bugs", "check", "--json")
+    assert json.loads(result.out)["findings"] == [
+        {
+            "rule": "dangling-mention",
+            "path": "a.md",
+            "line": 1,
+            "message": "mentions BR-009, which has no entry file (referenced 3 time(s))",
+        }
+    ]
+    assert result.code == 1
 
 
 def test_a_clean_ledger_says_so(repo: Path, run: Run) -> None:
@@ -339,7 +356,7 @@ def test_the_json_shape(repo: Path, run: Run) -> None:
                 "rule": "dangling-mention",
                 "path": "notes.md",
                 "line": 1,
-                "message": "BR-009 has no entry file docs/bugs/BR-009.md",
+                "message": "mentions BR-009, which has no entry file (referenced 1 time(s))",
             },
         ],
     }
