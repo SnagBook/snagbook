@@ -8,7 +8,6 @@ from __future__ import annotations
 import pytest
 
 from snagbook.grammar import (
-    ID_LINE,
     EntryError,
     bare_list,
     field_line,
@@ -158,13 +157,3 @@ def test_writers_leave_no_trailing_space() -> None:
     assert field_line("source", "a review") == "source: a review"
     assert list_line("tags", ()) == "tags:"
     assert list_line("tags", ("food", "evals")) == "tags: [food, evals]"
-
-
-@pytest.mark.parametrize(
-    "text",
-    ["---\nid: BR-001\n---\n", "---\r\nid: BR-001\r\n---\r\n", "---\rid: BR-001\r---\r"],
-)
-def test_id_line_is_the_id_line_without_its_break(text: str) -> None:
-    found = ID_LINE.search(text)
-    assert found is not None
-    assert found.group() == "id: BR-001"

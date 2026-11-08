@@ -22,9 +22,6 @@ _ISO_DATE = re.compile(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 # `#412 in the tracker` reads as a comment to a YAML reader, and `a:` as a nested mapping.
 _NEEDS_QUOTING = re.compile(r"\A[-?:,\[\]{}#&*!|>'\"%@`]|: | #|:\Z")
 
-# An entry's `id:` line without its line break, on any line ending.
-ID_LINE = re.compile(r"(?:\A|(?<=[\r\n]))id:[^\r\n]*")
-
 
 class EntryError(Exception):
     """A file the grammar cannot read; the message names the file, and the line when it can."""

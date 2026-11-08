@@ -189,19 +189,19 @@ def _word(identifier: str) -> re.Pattern[bytes]:
 
 def _sweep(project: Project, ledger: Ledger, old: str, new: str) -> tuple[tuple[str, str], ...]:
     """`old` to `new` as a word, on bytes, in every file git's search names, except marked files,
-    the index, and the two endpoints, told by identity: a filesystem that folds case spells
-    one file two ways."""
+    the index, and `OLD.md`, told by identity: a filesystem that folds case spells one file two
+    ways. `NEW.md` needs no skip: it holds no word `old`, so the search does not name it."""
     skip = marked(project) | {ledger.index}
     named, unread = files_naming(project, old)
     unswept = [("git grep", line) for line in unread]
-    ends = [os.lstat(contained(project.root, f"{ledger.directory}/{end}.md")) for end in (old, new)]
+    source = os.lstat(contained(project.root, f"{ledger.directory}/{old}.md"))
     word = _word(old)
     for name in named:
         if name in skip:
             continue
         try:
             path = contained(project.root, name)
-            if any(os.path.samestat(os.lstat(path), end) for end in ends):
+            if os.path.samestat(os.lstat(path), source):
                 continue
             write_within(project.root, name, word.sub(new.encode(), path.read_bytes()))
         except Refusal as error:
