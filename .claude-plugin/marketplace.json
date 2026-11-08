@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "snagbook",
+  "owner": {
+    "name": "Nezhinskiy"
+  },
+  "description": "Install snagbook as a Claude Code plugin.",
+  "plugins": [
+    {
+      "name": "snagbook",
+      "source": "./",
+      "description": "Bugs and tech debt as plain files in your repo, kept by your coding agent and folded into its next plan.",
+      "license": "MIT",
+      "keywords": ["bugs", "tech-debt", "ledger", "planning"]
+    }
+  ]
+}
