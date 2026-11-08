@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import os
 import subprocess
-from collections.abc import Callable
 from pathlib import Path
 
+import conftest
 import pytest
-from conftest import INDEX, Run, bug, commit, entry, git, write
+from conftest import INDEX, Patch, Run, bug, commit, entry, git, refused, tree, write
 
 from snagbook import cli, index, project
 from snagbook import write as writer
@@ -22,14 +22,6 @@ from snagbook.project import Refusal, load_entries, load_project
 def related(root: Path, identifier: str, *named: str) -> None:
     text = bug(identifier).replace("found:", f"related: [{', '.join(named)}]\nfound:")
     write(root, f"docs/bugs/{identifier}.md", text)
-
-
-def tree(root: Path) -> dict[str, bytes]:
-    return {
-        path.relative_to(root).as_posix(): path.read_bytes()
-        for path in sorted(root.rglob("*"))
-        if path.is_file() and ".git" not in path.relative_to(root).parts
-    }
 
 
 def ids(root: Path) -> dict[str, str]:
@@ -94,7 +86,7 @@ def test_a_crlf_entry_moves_byte_for_byte(repo: Path, run: Run) -> None:
     assert (repo / "docs/bugs/BR-002.md").read_bytes() == text.replace("BR-001", "BR-002").encode()
 
 
-@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+@conftest.POSIX_ONLY
 def test_an_executable_keeps_its_mode(repo: Path, run: Run) -> None:
     entry(repo, "BR-001")
     script = write(repo, "run.sh", "#!/bin/sh\necho BR-001\n")
@@ -114,64 +106,42 @@ def test_every_status_but_void_moves_and_keeps_it(repo: Path, run: Run, status: 
     assert run("bugs", "check").code == 0
 
 
-def malformed(root: Path) -> str:
-    entry(root, "BR-001")
-    return "BR-01"
-
-
-def void(root: Path) -> str:
-    write(root, "docs/bugs/BR-001.md", bug("BR-001", "void").replace("a title", "never issued"))
-    return "BR-001"
-
-
-def unparsable_sibling(root: Path) -> str:
-    entry(root, "BR-001")
-    write(root, "docs/bugs/BR-002.md", "no frontmatter\n")
-    return "BR-001"
-
-
-def foreign_index(root: Path) -> str:
-    entry(root, "BR-001")
-    write(root, INDEX, "# Bugs\n\n## Open (1)\n\nhand-written notes\n")
-    return "BR-001"
-
-
-def missing_but_mentioned(root: Path) -> str:
-    entry(root, "BR-002")
-    write(root, "notes.md", "BR-001 went somewhere\n")
-    return "BR-001"
+OWN = {"docs/bugs/BR-001.md": bug("BR-001")}
+VOID = {"docs/bugs/BR-001.md": bug("BR-001", "void").replace("a title", "never issued")}
+BROKEN = {**OWN, "docs/bugs/BR-002.md": "no frontmatter\n"}
+HAND_NOTES = {**OWN, INDEX: "# Bugs\n\n## Open (1)\n\nhand-written notes\n"}
+MENTIONED = {"docs/bugs/BR-002.md": bug("BR-002"), "notes.md": "BR-001 went somewhere\n"}
 
 
 @pytest.mark.parametrize(
-    ("layout", "said"),
+    ("files", "old", "said"),
     [
-        (malformed, "'BR-01' is not an identifier like BR-nnn"),
-        (void, "BR-001 is `void`: it holds nothing to move"),
-        (unparsable_sibling, "docs/bugs/BR-002.md: no `---` frontmatter"),
-        (foreign_index, "'hand-written notes'"),
-        (missing_but_mentioned, "notes.md still mentions BR-001"),
+        (OWN, "BR-01", "'BR-01' is not an identifier like BR-nnn"),
+        (VOID, "BR-001", "BR-001 is `void`: it holds nothing to move"),
+        (BROKEN, "BR-001", "docs/bugs/BR-002.md: no `---` frontmatter"),
+        (HAND_NOTES, "BR-001", "'hand-written notes'"),
+        (MENTIONED, "BR-001", "notes.md still mentions BR-001"),
     ],
+    ids=["malformed", "void", "unparsable-sibling", "foreign-index", "missing-but-mentioned"],
 )
 def test_refused_with_nothing_written(
-    repo: Path, run: Run, layout: Callable[[Path], str], said: str
+    repo: Path, run: Run, files: dict[str, str], old: str, said: str
 ) -> None:
-    old = layout(repo)
+    for path, text in files.items():
+        write(repo, path, text)
     before = tree(repo)
-    result = run("bugs", "renumber", old)
-    assert result.code == 2
-    assert said in result.err
+    refused(run("bugs", "renumber", old), said)
     assert tree(repo) == before
 
 
-def test_nothing_to_move_exits_0(repo: Path, run: Run) -> None:
-    result = run("bugs", "renumber", "BR-001")
-    assert result == (0, "BR-001 has no entry file and nothing mentions it: nothing to move\n", "")
-    assert tree(repo) == {}
-
-
-def test_a_marked_file_is_not_a_mention_of_a_missing_entry(repo: Path, run: Run) -> None:
-    write(repo, "sample.md", "snagbook:fixtures\nBR-001 is sample data\n")
-    assert "nothing to move" in run("bugs", "renumber", "BR-001").out
+@pytest.mark.parametrize("marked", [False, True], ids=["empty", "marked-file-is-no-mention"])
+def test_nothing_to_move_exits_0(repo: Path, run: Run, marked: bool) -> None:
+    files = {"sample.md": b"snagbook:fixtures\nBR-001 is sample data\n"} if marked else {}
+    for path, data in files.items():
+        (repo / path).write_bytes(data)
+    moved = "BR-001 has no entry file and nothing mentions it: nothing to move\n"
+    assert run("bugs", "renumber", "BR-001") == (0, moved, "")
+    assert tree(repo) == files
 
 
 def test_a_re_run_after_success_writes_nothing(repo: Path, run: Run) -> None:
@@ -220,7 +190,7 @@ def scenario(root: Path) -> None:
 
 
 def test_every_kill_point_is_finished_by_the_same_command(
-    tmp_path: Path, repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, repo: Path, monkeypatch: Patch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     calls: list[str] = []
     kill_at = [0]
@@ -283,7 +253,7 @@ def test_every_kill_point_is_finished_by_the_same_command(
     [PermissionError(13, "Permission denied"), Refusal("'notes.md' passes through a symlink")],
 )
 def test_a_file_the_sweep_cannot_write_is_named_and_finished_later(
-    repo: Path, run: Run, monkeypatch: pytest.MonkeyPatch, failure: Exception
+    repo: Path, run: Run, monkeypatch: Patch, failure: Exception
 ) -> None:
     entry(repo, "BR-001")
     write(repo, "notes.md", "BR-001\n")
@@ -330,15 +300,12 @@ def test_a_file_git_cannot_read_is_named(repo: Path, run: Run) -> None:
 
 
 def test_an_index_write_failure_says_to_run_the_same_command(
-    repo: Path, run: Run, monkeypatch: pytest.MonkeyPatch
+    repo: Path, run: Run, monkeypatch: Patch
 ) -> None:
     entry(repo, "BR-001")
     indexed(run)
 
-    def refused(root: Path, relative: str, data: bytes, *, exclusive: bool = False) -> None:
-        raise PermissionError(13, "Permission denied", str(root / relative))
-
-    monkeypatch.setattr(index, "write_within", refused)
+    conftest.refuse_index_writes(monkeypatch)
     result = run("bugs", "renumber", "BR-001")
     assert result.code == 1
     assert result.err == (
@@ -359,44 +326,35 @@ def test_a_twin_is_folded_and_the_output_says_which(repo: Path, run: Run) -> Non
     assert (repo / "notes.md").read_text() == "BR-004\n"
 
 
-def test_a_fetch_warning_is_printed(repo: Path, run: Run) -> None:
-    entry(repo, "BR-001")
-    indexed(run)
-    git("remote", "add", "origin", str(repo.parent / "missing.git"))
-    result = run("bugs", "renumber", "BR-001")
-    assert result.code == 0
-    assert "`git fetch origin` failed" in result.err
-
-
-def test_no_fetch_is_accepted(repo: Path, run: Run) -> None:
-    entry(repo, "BR-001")
-    indexed(run)
-    git("remote", "add", "origin", str(repo.parent / "missing.git"))
-    assert run("bugs", "renumber", "BR-001", "--no-fetch") == (0, "BR-001 moved to BR-002\n", "")
-
-
-def test_a_number_taken_while_moving_takes_the_next(
-    repo: Path, run: Run, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("flags", "warned"),
+    [
+        (
+            (),
+            "snagbook: warning: `git fetch origin` failed, so numbers on origin's branches were "
+            "not counted\n",
+        ),
+        (("--no-fetch",), ""),
+    ],
+)
+def test_a_dead_origin_warns_unless_fetch_is_off(
+    repo: Path, run: Run, flags: tuple[str, ...], warned: str
 ) -> None:
     entry(repo, "BR-001")
     indexed(run)
-    real = project.write_within
+    git("remote", "add", "origin", str(repo.parent / "missing.git"))
+    assert run("bugs", "renumber", "BR-001", *flags) == (0, "BR-001 moved to BR-002\n", warned)
+
+
+def test_a_number_taken_while_moving_takes_the_next(
+    repo: Path, run: Run, monkeypatch: Patch
+) -> None:
+    entry(repo, "BR-001")
+    indexed(run)
     taken = bug("BR-002").replace("a title", "filed by a parallel run")
-
-    def racing(root: Path, relative: str, data: bytes, *, exclusive: bool = False) -> None:
-        if relative == "docs/bugs/BR-002.md":
-            write(root, relative, taken)
-        real(root, relative, data, exclusive=exclusive)
-
-    monkeypatch.setattr(writer, "write_within", racing)
+    conftest.race_for(monkeypatch, "docs/bugs/BR-002.md", taken)
     assert run("bugs", "renumber", "BR-001").out == "BR-001 moved to BR-003\n"
     assert (repo / "docs/bugs/BR-002.md").read_text() == taken
-
-
-def merge_main() -> int:
-    return subprocess.run(
-        ["git", "merge", "-q", "main"], capture_output=True, check=False
-    ).returncode
 
 
 def in_worktree(path: Path, run: Run, title: str) -> None:
@@ -418,12 +376,12 @@ def test_the_collision_procedure_on_real_branches(repo: Path, run: Run) -> None:
     os.chdir(repo)
     git("merge", "-q", "a")
     os.chdir(repo.parent / "b")
-    assert merge_main() == 1
+    assert conftest.git_exit("merge", "-q", "main") == 1
     # 1. Abort. 2. Renumber. 3. Commit. 4. Merge again; only the index conflicts.
     git("merge", "--abort")
     assert run("bugs", "renumber", "BR-001").out == "BR-001 moved to BR-002\n"
     commit("renumber BR-001")
-    assert merge_main() == 1
+    assert conftest.git_exit("merge", "-q", "main") == 1
     assert git("diff", "--name-only", "--diff-filter=U") == f"{INDEX}\n"
     assert run("bugs", "index").code == 0
     git("add", INDEX)

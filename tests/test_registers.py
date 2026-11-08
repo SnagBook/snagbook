@@ -29,6 +29,9 @@ BASE = {
 }
 
 
+BUGS_SCALARS = ("severity", "area", "found", "source", "fixed_in")
+
+
 def text(fields: dict[str, str], body: str = "\nBody.\n") -> str:
     lines = "".join(f"{key}: {value}\n" if value else f"{key}:\n" for key, value in fields.items())
     return f"---\n{lines}---\n{body}"
@@ -74,13 +77,7 @@ def test_a_void_entry_needs_no_severity_area_source_or_fixed_in() -> None:
         {"id": "BR-001", "title": "never issued", "status": "void", "found": "2026-01-02"}
     )
     assert entry.status == "void"
-    assert entry.fields == {
-        "severity": "",
-        "area": "",
-        "found": "2026-01-02",
-        "source": "",
-        "fixed_in": "",
-    }
+    assert entry.fields == {**dict.fromkeys(BUGS_SCALARS, ""), "found": "2026-01-02"}
     assert entry.lists == {"tags": (), "related": ()}
 
 
@@ -90,13 +87,16 @@ def test_an_open_or_rejected_entry_may_leave_out_fixed_in_and_related(status: st
     assert (entry.fields["fixed_in"], entry.lists["related"]) == ("", ())
 
 
-def test_keys_may_come_in_any_order() -> None:
-    assert parse(dict(reversed(BASE.items()))) == parse(BASE)
-
-
-def test_quoting_may_be_mixed() -> None:
-    quoted = {key: f'"{value}"' for key, value in BASE.items() if key != "area"}
-    assert parse({**BASE, **quoted}) == parse(BASE)
+@pytest.mark.parametrize(
+    "fields",
+    [
+        dict(reversed(BASE.items())),
+        {key: f'"{value}"' for key, value in BASE.items() if key != "area"},
+    ],
+    ids=["any-key-order", "mixed-quoting"],
+)
+def test_order_and_quoting_change_nothing(fields: dict[str, str]) -> None:
+    assert parse({**BASE, **fields}) == parse(BASE)
 
 
 def test_bare_related_and_fixed_in_are_empty() -> None:
@@ -158,18 +158,17 @@ def test_a_bare_empty_key_stays_accepted_where_it_is_not_required() -> None:
     assert (entry.fields["severity"], entry.fields["area"]) == ("", "")
 
 
-def test_a_duplicate_key_is_refused_naming_it() -> None:
-    with pytest.raises(EntryError, match=f"{PATH}:8: duplicate key `area`"):
-        parse_entry(
-            text(BASE).replace("found: 2026-01-02\n", "found: 2026-01-02\narea: again\n"),
-            PATH,
-            BUGS,
-        )
-
-
-def test_a_nested_line_is_refused() -> None:
-    with pytest.raises(EntryError, match=f"{PATH}:5: nested frontmatter"):
-        parse_entry(text(BASE).replace("status: open\n", "status: open\n  sub: x\n"), PATH, BUGS)
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("found: 2026-01-02\n", "found: 2026-01-02\narea: again\n", ":8: duplicate key `area`"),
+        ("status: open\n", "status: open\n  sub: x\n", ":5: nested frontmatter"),
+    ],
+    ids=["duplicate-key", "nested-line"],
+)
+def test_a_line_the_grammar_cannot_read_is_refused(old: str, new: str, message: str) -> None:
+    with pytest.raises(EntryError, match=f"{PATH}{message}"):
+        parse_entry(text(BASE).replace(old, new), PATH, BUGS)
 
 
 def test_arabic_indic_digits_are_not_an_identifier() -> None:

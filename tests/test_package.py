@@ -10,7 +10,7 @@ import sys
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
-from conftest import Result
+from conftest import Result, refused
 
 import snagbook
 
@@ -66,10 +66,7 @@ def test_version_flag(run: Callable[..., Result]) -> None:
 
 
 def test_no_arguments_is_a_usage_error(run: Callable[..., Result]) -> None:
-    result = run()
-    assert result.code == 2
-    assert result.out == ""
-    assert "usage: snagbook" in result.err
+    refused(run(), "usage: snagbook")
 
 
 def test_version_matches_plugin_manifest() -> None:

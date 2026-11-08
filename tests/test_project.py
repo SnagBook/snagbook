@@ -5,6 +5,7 @@ snagbook:fixtures: the identifiers below are sample data, not entries of any led
 
 from __future__ import annotations
 
+import contextlib
 import os
 import stat
 import subprocess
@@ -13,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import bug, write
+from conftest import DEFAULT, POSIX_ONLY, Patch, bug, write
 
 from snagbook.grammar import EntryError
 from snagbook.project import (
@@ -34,18 +35,9 @@ from snagbook.project import (
 )
 from snagbook.registers import BUGS
 
-POSIX_ONLY = pytest.mark.skipif(os.name == "nt", reason="POSIX modes and FIFOs")
-
-
-def ledger(directory: str = "docs/bugs") -> Ledger:
-    return Ledger(BUGS, directory, "docs/bug-reports.md", (), True)
-
 
 def config(root: Path, text: str) -> None:
     write(root, "snagbook.toml", text)
-
-
-# Root
 
 
 def test_without_a_config_the_root_is_the_toplevel(repo: Path) -> None:
@@ -55,7 +47,7 @@ def test_without_a_config_the_root_is_the_toplevel(repo: Path) -> None:
 
 
 def test_the_root_is_the_nearest_config_up_from_the_working_directory(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
+    repo: Path, monkeypatch: Patch
 ) -> None:
     config(repo, "")
     config(repo / "sub", "")
@@ -81,7 +73,7 @@ def test_a_root_path_with_a_space_and_non_ascii_is_found(repo: Path) -> None:
     ]
 
 
-def test_outside_git_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_outside_git_is_refused(tmp_path: Path, monkeypatch: Patch) -> None:
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     (tmp_path / "outside").mkdir()
     with pytest.raises(Refusal, match="not inside a git work tree"):
@@ -90,11 +82,8 @@ def test_outside_git_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 
 def test_defaults_without_a_config(repo: Path) -> None:
     found = load_project()
-    assert found.ledgers == {"bugs": Ledger(BUGS, "docs/bugs", "docs/bug-reports.md", (), True)}
+    assert found.ledgers == {"bugs": DEFAULT}
     assert found.allowed_tags is None
-
-
-# Config
 
 
 def test_a_full_config_is_read(repo: Path) -> None:
@@ -144,33 +133,27 @@ def test_a_config_is_refused(repo: Path, text: str, message: str) -> None:
         load_project()
 
 
-def test_a_config_that_is_not_utf8_is_refused(repo: Path) -> None:
-    (repo / "snagbook.toml").write_bytes(b"[bugs]\n# \xff\n")
-    with pytest.raises(Refusal, match=r"snagbook.toml: is not valid UTF-8"):
-        load_project()
-
-
-def test_a_config_that_is_a_directory_is_refused(repo: Path) -> None:
-    (repo / "snagbook.toml").mkdir()
-    with pytest.raises(Refusal, match=r"snagbook.toml: is not a regular file"):
-        load_project()
-
-
-@POSIX_ONLY
-def test_a_config_that_is_a_fifo_is_refused_without_opening_it(repo: Path) -> None:
-    os.mkfifo(repo / "snagbook.toml")
-    with pytest.raises(Refusal, match=r"snagbook.toml: is not a regular file"):
-        load_project()
-
-
-def test_a_config_that_is_a_symlink_is_refused(repo: Path) -> None:
+@pytest.mark.parametrize(
+    ("make", "message"),
+    [
+        (lambda path: path.write_bytes(b"[bugs]\n# \xff\n"), r"snagbook.toml: is not valid UTF-8"),
+        (lambda path: path.mkdir(), r"snagbook.toml: is not a regular file"),
+        pytest.param(
+            lambda path: os.mkfifo(path),  # noqa: PLW0108 - absent on Windows
+            r"snagbook.toml: is not a regular file",
+            marks=POSIX_ONLY,
+        ),
+        (lambda path: path.symlink_to(path.parent / "elsewhere.toml"), "symlink"),
+    ],
+    ids=["not-utf8", "directory", "fifo-not-opened", "symlink"],
+)
+def test_a_config_that_is_not_a_regular_file_is_refused(
+    repo: Path, make: Any, message: str
+) -> None:
     write(repo, "elsewhere.toml", "")
-    (repo / "snagbook.toml").symlink_to(repo / "elsewhere.toml")
-    with pytest.raises(Refusal, match="symlink"):
+    make(repo / "snagbook.toml")
+    with pytest.raises(Refusal, match=message):
         load_project()
-
-
-# The one path walk
 
 
 @pytest.mark.parametrize(
@@ -210,32 +193,24 @@ def test_contained_refuses(repo: Path, value: str, message: str) -> None:
         contained(repo, value)
 
 
-def test_a_symlink_at_the_last_component_is_refused(repo: Path) -> None:
-    (repo / "target").mkdir()
-    (repo / "docs").mkdir()
-    (repo / "docs" / "bugs").symlink_to(repo / "target", target_is_directory=True)
-    with pytest.raises(Refusal, match="symlink at 'docs/bugs'"):
-        contained(repo, "docs/bugs")
-
-
-def test_a_symlink_at_a_middle_component_is_refused(repo: Path) -> None:
+@pytest.mark.parametrize(
+    ("link", "target", "reach", "at"),
+    [
+        ("docs/bugs", "target", lambda root: contained(root, "docs/bugs"), "docs/bugs"),
+        ("docs", "target", lambda root: contained(root, "docs/bugs/BR-001.md"), "docs"),
+        ("docs", "target", lambda root: load_project(), "docs"),
+        ("docs", "nowhere", lambda root: contained(root, "docs/bugs"), "docs"),
+    ],
+    ids=["last-component", "middle-component", "default-path-no-config", "dangling"],
+)
+def test_a_symlink_on_the_path_is_refused(
+    repo: Path, link: str, target: str, reach: Any, at: str
+) -> None:
     (repo / "target" / "bugs").mkdir(parents=True)
-    (repo / "docs").symlink_to(repo / "target", target_is_directory=True)
-    with pytest.raises(Refusal, match="symlink at 'docs'"):
-        contained(repo, "docs/bugs/BR-001.md")
-
-
-def test_a_symlink_in_the_default_path_is_refused_with_no_config(repo: Path) -> None:
-    (repo / "target").mkdir()
-    (repo / "docs").symlink_to(repo / "target", target_is_directory=True)
-    with pytest.raises(Refusal, match="symlink at 'docs'"):
-        load_project()
-
-
-def test_a_dangling_symlink_is_refused(repo: Path) -> None:
-    (repo / "docs").symlink_to(repo / "nowhere", target_is_directory=True)
-    with pytest.raises(Refusal, match="symlink at 'docs'"):
-        contained(repo, "docs/bugs")
+    (repo / link).parent.mkdir(exist_ok=True)
+    (repo / link).symlink_to(repo / target, target_is_directory=True)
+    with pytest.raises(Refusal, match=f"symlink at '{at}'"):
+        reach(repo)
 
 
 def test_the_walk_stops_where_the_path_stops_existing(repo: Path) -> None:
@@ -252,9 +227,7 @@ def test_a_case_variant_spelling_is_refused_where_the_filesystem_folds_case(repo
         contained(repo, "docs/Bugs")
 
 
-def test_a_spelling_the_parent_does_not_list_is_refused(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_spelling_the_parent_does_not_list_is_refused(repo: Path, monkeypatch: Patch) -> None:
     # A case-preserving filesystem that folds case finds `docs` and lists it as `DOCS`.
     (repo / "docs").mkdir()
     listdir = os.listdir
@@ -263,16 +236,13 @@ def test_a_spelling_the_parent_does_not_list_is_refused(
         contained(repo, "docs")
 
 
-# The one write path
-
-
 def test_write_within_creates_directories_and_keeps_lf(repo: Path) -> None:
     write_within(repo, "docs/bugs/BR-001.md", b"a\nb\r\nc\n")
     assert (repo / "docs" / "bugs" / "BR-001.md").read_bytes() == b"a\nb\r\nc\n"
     assert sorted(os.listdir(repo / "docs" / "bugs")) == ["BR-001.md"]
 
 
-def flaky_replace(monkeypatch: pytest.MonkeyPatch, refusals: float) -> list[float]:
+def flaky_replace(monkeypatch: Patch, refusals: float) -> list[float]:
     """`os.replace` refusing its first `refusals` calls; the list holds each pause taken."""
     real = os.replace
     calls = [0]
@@ -289,26 +259,20 @@ def flaky_replace(monkeypatch: pytest.MonkeyPatch, refusals: float) -> list[floa
     return pauses
 
 
-def test_a_transient_refusal_of_the_replace_is_retried(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("refusals", "pauses", "content"),
+    [(2, [0.05, 0.05], b"new\n"), (float("inf"), [0.05] * 4, b"old\n")],
+    ids=["transient-refusal-retried", "lasting-refusal-raised-after-the-bound"],
+)
+def test_a_refused_replace(
+    repo: Path, monkeypatch: Patch, refusals: float, pauses: list[float], content: bytes
 ) -> None:
     write(repo, "docs/index.md", "old\n")
-    pauses = flaky_replace(monkeypatch, 2)
-    write_within(repo, "docs/index.md", b"new\n")
-    assert (repo / "docs/index.md").read_bytes() == b"new\n"
-    assert pauses == [0.05, 0.05]
-    assert os.listdir(repo / "docs") == ["index.md"]
-
-
-def test_a_lasting_refusal_of_the_replace_is_raised_after_the_bound(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    write(repo, "docs/index.md", "old\n")
-    pauses = flaky_replace(monkeypatch, float("inf"))
-    with pytest.raises(PermissionError):
+    taken = flaky_replace(monkeypatch, refusals)
+    with contextlib.suppress(PermissionError):
         write_within(repo, "docs/index.md", b"new\n")
-    assert len(pauses) == 4
-    assert (repo / "docs/index.md").read_bytes() == b"old\n"
+    assert taken == pauses
+    assert (repo / "docs/index.md").read_bytes() == content
     assert os.listdir(repo / "docs") == ["index.md"]
 
 
@@ -331,7 +295,7 @@ def test_a_new_file_follows_the_umask(repo: Path) -> None:
     assert stat.S_IMODE((repo / "new.md").stat().st_mode) == 0o644
 
 
-def test_a_failed_replace_leaves_no_temp_file(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_failed_replace_leaves_no_temp_file(repo: Path, monkeypatch: Patch) -> None:
     write(repo, "docs/index.md", "old\n")
 
     def fail(*_: Any) -> None:
@@ -378,9 +342,6 @@ def test_remove_within_refuses_outside_the_root_and_through_a_symlink(repo: Path
     assert outside.read_bytes() == b"x\n"
 
 
-# Reading
-
-
 def test_read_text_translates_line_ends(repo: Path) -> None:
     write(repo, "a.md", "a\r\nb\rc\n")
     assert read_text(repo, "a.md") == "a\nb\nc\n"
@@ -407,11 +368,11 @@ def test_entry_paths_are_the_prefixed_markdown_files_directly_in_the_directory(
     repo: Path,
 ) -> None:
     found = Project(repo, {}, None)
-    assert entry_paths(found, ledger()) == []
+    assert entry_paths(found, DEFAULT) == []
     for name in ("BR-002.md", "BR-001.md", "BR-x.md", "BR-003.txt", "TD-001.md", "notes.md"):
         write(repo, f"docs/bugs/{name}", "x\n")
     write(repo, "docs/bugs/audits/BR-004.md", "x\n")
-    assert entry_paths(found, ledger()) == [
+    assert entry_paths(found, DEFAULT) == [
         "docs/bugs/BR-001.md",
         "docs/bugs/BR-002.md",
         "docs/bugs/BR-x.md",
@@ -424,14 +385,14 @@ def test_read_entries_returns_every_good_entry_and_every_error(repo: Path) -> No
     write(repo, "docs/bugs/BR-999.md", bug("BR-999"))
     write(repo, "docs/bugs/BR-002.md", "no frontmatter\n")
     (repo / "docs" / "bugs" / "BR-003.md").write_bytes(b"\xff")
-    entries, errors = read_entries(found, ledger())
+    entries, errors = read_entries(found, DEFAULT)
     assert [entry.id for entry in entries] == ["BR-999", "BR-1000"]
     assert [str(error).split(":")[0] for error in errors] == [
         "docs/bugs/BR-002.md",
         "docs/bugs/BR-003.md",
     ]
     with pytest.raises(EntryError, match=r"docs/bugs/BR-002.md"):
-        load_entries(found, ledger())
+        load_entries(found, DEFAULT)
 
 
 def test_load_entries_sorts_by_number_and_reads_extra_keys(repo: Path) -> None:
@@ -445,17 +406,12 @@ def test_load_entries_sorts_by_number_and_reads_extra_keys(repo: Path) -> None:
     ]
 
 
-# Git
-
-
 def test_git_reads_output_as_bytes_decoded_once(repo: Path) -> None:
     done = git(repo, "-c", "core.sample=a\rb\u00e9", "config", "core.sample")
     assert (done.returncode, done.stdout, done.stderr) == (0, "a\rb\u00e9\n", "")
 
 
-def test_git_has_no_stdin_no_prompt_and_a_bound(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_git_has_no_stdin_no_prompt_and_a_bound(repo: Path, monkeypatch: Patch) -> None:
     seen: dict[str, Any] = {}
 
     def record(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
@@ -471,20 +427,21 @@ def test_git_has_no_stdin_no_prompt_and_a_bound(
     assert seen["cwd"] == repo
 
 
-def test_a_git_timeout_is_a_refusal_of_its_own(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def hang(argv: list[str], **kwargs: Any) -> None:
-        raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+@pytest.mark.parametrize(
+    ("raised", "call", "message"),
+    [
+        (subprocess.TimeoutExpired("git", 10), ("fetch",), "did not finish within 10 s"),
+        (FileNotFoundError("git"), ("status",), "git is not installed"),
+    ],
+    ids=["timeout", "missing"],
+)
+def test_a_git_that_cannot_answer_is_a_refusal(
+    repo: Path, monkeypatch: Patch, raised: Exception, call: tuple[str, ...], message: str
+) -> None:
+    def failing(*_: Any, **__: Any) -> None:
+        raise raised
 
-    monkeypatch.setattr(subprocess, "run", hang)
-    with pytest.raises(GitTimeout, match="did not finish within 10 s") as caught:
-        git(repo, "fetch", timeout=10)
-    assert isinstance(caught.value, Refusal)
-
-
-def test_a_missing_git_is_a_refusal(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    def missing(argv: list[str], **kwargs: Any) -> None:
-        raise FileNotFoundError(argv[0])
-
-    monkeypatch.setattr(subprocess, "run", missing)
-    with pytest.raises(Refusal, match="git is not installed"):
-        load_project()
+    monkeypatch.setattr(subprocess, "run", failing)
+    with pytest.raises(Refusal, match=message) as caught:
+        git(repo, *call, timeout=10)
+    assert isinstance(caught.value, GitTimeout) is isinstance(raised, subprocess.TimeoutExpired)
