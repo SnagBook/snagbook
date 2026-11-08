@@ -35,7 +35,9 @@ ABSENT_DIGESTS = {
 
 _FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
 _COMMAND_SPAN = re.compile(r"(?<!`)`(snagbook (?:bugs|debt) [^`]*)`(?!`)")
-_PLACEHOLDER = re.compile(r"<[^<>]+>")
+_PLACEHOLDER = re.compile(r"<([^<>|]+)[^<>]*>")
+# The title's text in double quotes; `"$title"`, the variable the heredoc fills, is not.
+_DOUBLE_QUOTED_TITLE = re.compile(r'snagbook (?:bugs|debt) new +"(?!\$title")')
 
 
 def text_of(skill: str) -> str:
@@ -79,7 +81,7 @@ def test_every_command_a_skill_names_parses(skill: str) -> None:
     commands = commands_in(text_of(skill))
     assert commands, "a skill with no command proves nothing here"
     for command in commands:
-        argv = shlex.split(_PLACEHOLDER.sub("x", command))
+        argv = shlex.split(_PLACEHOLDER.sub(r"\1", command))
         assert argv[0] == "snagbook"
         try:
             build_parser().parse_args(argv[1:])
@@ -102,6 +104,16 @@ def test_a_skill_names_no_tool_installer_or_other_product(skill: str) -> None:
     assert [word for word in ABSENT if word in text.lower()] == []
     digests = {hashlib.sha256(w.encode()).hexdigest() for w in re.findall("[a-z]+", text.lower())}
     assert digests.isdisjoint(ABSENT_DIGESTS)
+
+
+@pytest.mark.parametrize("skill", SKILLS)
+def test_no_skill_models_a_double_quoted_title(skill: str) -> None:
+    # In double quotes a backtick in the title runs; real titles hold them.
+    assert _DOUBLE_QUOTED_TITLE.search(text_of(skill)) is None
+
+
+def test_file_bug_gives_the_title_through_a_quoted_heredoc() -> None:
+    assert "IFS= read -r title <<'TITLE'\n" in text_of("file-bug")
 
 
 @pytest.mark.parametrize("skill", SKILLS)

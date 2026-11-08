@@ -14,7 +14,16 @@ suggested fix is a hypothesis, not a task.
 
 1. Reproduce before writing. Run the failing thing and keep the raw output; an entry whose
    "before" nobody observed is an entry nobody can trust.
-2. Allocate the entry: `snagbook bugs new "one sentence naming the defect" --severity high --area cli`.
+2. Allocate the entry. The title goes in a quoted heredoc, so the shell reads it as data; in
+   double quotes, a backtick in the title would run as a command.
+
+```bash
+IFS= read -r title <<'TITLE'
+<title text>
+TITLE
+snagbook bugs new "$title" --severity <high|medium|low> --area <area>
+```
+
    Severity is what the defect costs, not how hard the fix is; `--area` is the part of the code
    it lives in. The command writes the entry skeleton and regenerates the index, and prints the
    path of the new file; work from that path. Tags are optional (`--tags`): reuse a tag the
