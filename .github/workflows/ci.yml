@@ -1,0 +1,166 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# The newest push to a pull request is the one that counts; a run on main is never cancelled,
+# because it is the record that main is green.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  tests:
+    name: Tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every supported interpreter on Linux, and the newest on macOS and Windows, where home
+        # directories, symbolic links, case folding and console encodings differ.
+        include:
+          - { os: ubuntu-latest, python: "3.11" }
+          - { os: ubuntu-latest, python: "3.12" }
+          - { os: ubuntu-latest, python: "3.13" }
+          - { os: ubuntu-latest, python: "3.14" }
+          - { os: macos-latest, python: "3.14" }
+          - { os: windows-latest, python: "3.14" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          python-version: ${{ matrix.python }}
+      - name: Install
+        run: uv sync --locked
+      - name: Tests, with full line and branch coverage
+        run: uv run pytest -q --cov
+      - name: Build
+        run: uv build
+
+  lint:
+    name: Lint and types
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          python-version: "3.14"
+      - name: Install
+        run: uv sync --locked
+      - name: Lint and format
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Types
+        run: uv run mypy
+
+  # Installed from the repository itself into a scratch config directory. Claude Code is pinned so
+  # a release of it cannot turn this red without a change here.
+  plugin:
+    name: Plugin validates and installs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: The plugin and marketplace validate, pass the plugin directory's checks, and install
+        env:
+          CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude
+        run: |
+          # 2.1.305 is the first release whose validate knows --profile directory.
+          claude() { npx --yes @anthropic-ai/claude-code@2.1.305 "$@"; }
+          claude plugin validate .claude-plugin/plugin.json --strict
+          claude plugin validate .claude-plugin/marketplace.json --strict
+          # Not --strict here while the plugin has no icon, a publication item and the one
+          # warning this profile raises; any error still fails it.
+          claude plugin validate . --profile directory
+          claude plugin marketplace add ./
+          claude plugin install snagbook@snagbook
+          cmp "$CLAUDE_CONFIG_DIR"/plugins/cache/snagbook/snagbook/*/skills/file-bug/SKILL.md skills/file-bug/SKILL.md
+
+  # The built wheel, alone, with nothing configured, outside the checkout. `check --base` on a
+  # pull request is this repository judged by the wheel that would ship.
+  clean-room:
+    name: Clean room
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          python-version: "3.14"
+      - name: Build the wheel
+        run: uv build
+      - name: The wheel has no Requires-Dist
+        run: |
+          unzip -p dist/*.whl '*.dist-info/METADATA' > "$RUNNER_TEMP/METADATA"
+          grep '^Name: snagbook$' "$RUNNER_TEMP/METADATA"
+          if grep '^Requires-Dist:' "$RUNNER_TEMP/METADATA"; then exit 1; fi
+      - name: The wheel installs in an empty HOME and its environment holds exactly one distribution
+        env:
+          HOME: ${{ runner.temp }}/install-home
+          UV_TOOL_DIR: ${{ runner.temp }}/uv-tools
+          UV_TOOL_BIN_DIR: ${{ runner.temp }}/uv-bin
+        run: |
+          mkdir "$HOME"
+          uv tool install dist/*.whl
+          installed="$(uv pip list --python "$UV_TOOL_DIR/snagbook/bin/python" --format=freeze)"
+          printf '%s\n' "$installed"
+          test "$(printf '%s\n' "$installed" | wc -l)" -eq 1
+          case "$installed" in snagbook==*) ;; *) exit 1 ;; esac
+          echo "$UV_TOOL_BIN_DIR" >> "$GITHUB_PATH"
+      - name: The whole scenario, outside the checkout, with an empty HOME
+        env:
+          HOME: ${{ runner.temp }}/run-home
+        run: |
+          mkdir "$HOME" "$RUNNER_TEMP/outside"
+          cd "$RUNNER_TEMP/outside"
+          python3 -I "$GITHUB_WORKSPACE/scripts/clean_room.py"
+      - name: The built wheel checks this repository against main
+        if: github.event_name == 'pull_request'
+        env:
+          HOME: ${{ runner.temp }}/run-home
+        run: snagbook bugs check --base origin/main
+
+  # The gate reads every tracked file and every ref's history, so it needs the whole history.
+  # `--prove` shows only this: each sample of the list fails when seeded in the tree, in history or
+  # in a message, a hit in a second list fails, and a hit exits non-zero.
+  gate:
+    name: Repository gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: The public list holds over the tree and every ref
+        run: python3 -I .github/gate.py .github/public-words.tsv
+      - name: The gate fails on each of the list's samples
+        run: python3 -I .github/gate.py --prove .github/public-words.tsv

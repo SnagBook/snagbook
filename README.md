@@ -1,0 +1,90 @@
+# snagbook
+
+Bugs and tech debt as plain files in your repo, kept by your coding agent and folded into its next
+plan.
+
+Each entry is one Markdown file with a small frontmatter block. The index is generated from the
+entry files, and a check in CI keeps the two honest. There is no server, no setup, no hook and no
+dependency beyond the Python standard library. `snagbook bugs new` works in any git repository and
+creates the ledger on first use.
+
+This release carries the bug register; the tech-debt register comes with the next one.
+
+## Install
+
+While the repository is private, install the command with
+
+```text
+uv tool install git+ssh://git@github.com/Nezhinskiy/snagbook
+```
+
+Python 3.11 or newer. The two skills, `file-bug` and `close-bug`, are what tell an agent how to
+keep a ledger. Claude Code installs them as a plugin from a clone of this repository:
+
+```text
+claude plugin marketplace add ./
+claude plugin install snagbook@snagbook
+```
+
+Any other agent copies `skills/*` into its skills directory; each skill stands alone.
+
+## Commands
+
+```text
+snagbook bugs new TITLE --severity {high,medium,low} --area AREA
+                  [--tags T ...] [--source S] [--related ID ...] [--no-fetch]
+snagbook bugs check [--base REF] [--json]
+snagbook bugs index
+snagbook bugs renumber OLD [--no-fetch]
+snagbook --version
+```
+
+Exit codes: 0 ok; 1 findings or unfinished work, and the text says what to run next; 2 refused,
+nothing proved or written. Closing an entry has no command: the `close-bug` skill says what to
+edit, then run `index` and `check`.
+
+## In CI
+
+Two lines in a project's workflow, and no reusable workflow to depend on:
+
+```yaml
+- uses: actions/checkout@v4
+  with:
+    fetch-depth: 0
+- run: snagbook bugs check --base origin/main
+```
+
+`fetch-depth: 0` is what lets `--base` find the fork point; it refuses a shallow clone rather than
+passing it. `--base` reports any entry the fork point had and this tree has lost.
+
+## `snagbook.toml`
+
+Written only when a default must change, at the root of the project it configures, so several
+ledgers can share a repository:
+
+```toml
+[bugs]
+directory = "bugs"            # default docs/bugs
+index = "bug-reports.md"      # default docs/bug-reports.md
+extra_keys = ["ticket"]       # accepted in entries, kept as raw text, never validated
+
+[tags]
+allowed = ["food", "evals"]   # optional shared vocabulary
+```
+
+Without it the project root is the git toplevel and the ledger lives in `docs/bugs/` with its index
+at `docs/bug-reports.md`.
+
+## Coming from an older ledger
+
+Compatibility runs one way, and differs per register.
+
+- **Bugs.** Entries written by the previous tool are read unchanged.
+- **Debt**, once its register ships. Entries need their extra keys declared in `extra_keys`, and may
+  need a migration. No promise is made about the old index text.
+- **The other way.** The previous tool refuses an entry holding `tags`, and `new` writes that line,
+  so a repository swaps its CI in the same change as its first `new`.
+
+## License
+
+MIT.

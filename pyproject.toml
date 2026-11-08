@@ -1,0 +1,72 @@
+[project]
+name = "snagbook"
+dynamic = ["version"]
+description = "Bugs and tech debt as plain files in your repo, kept by your coding agent"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Nezhinskiy" }]
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["bugs", "tech-debt", "ledger", "agent-skills", "claude-code"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Topic :: Software Development :: Bug Tracking",
+]
+
+[project.urls]
+Homepage = "https://github.com/Nezhinskiy/snagbook"
+Source = "https://github.com/Nezhinskiy/snagbook"
+
+[project.scripts]
+snagbook = "snagbook.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/snagbook/__init__.py"
+
+# What building and testing need; the repository's CI files stay on GitHub.
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/skills", "/.claude-plugin", "/CHANGELOG.md"]
+
+[tool.uv]
+build-constraint-dependencies = ["hatchling==1.32.4"]
+
+[dependency-groups]
+dev = ["pytest>=9", "pytest-cov>=7", "ruff>=0.16", "mypy>=2.3"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF", "PT", "C4", "PL"]
+ignore = ["PLR2004"]  # magic values: tests compare against literal exit codes and limits
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[tool.pytest.ini_options]
+addopts = ["--strict-markers", "--strict-config"]
+
+[tool.coverage.run]
+source = ["snagbook"]
+branch = true
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+skip_covered = true
