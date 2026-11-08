@@ -89,7 +89,7 @@ def test_every_argparse_message_goes_through_emit(run: Run, monkeypatch: Patch) 
     for argv in (("--help",), ("--version",), ("bugs",)):
         result = run(*argv)
         assert (result.out, result.err) == ("", "")
-    assert lines[0] == "usage: snagbook [-h] [--version] {bugs,debt} ..."
+    assert lines[0] == "usage: snagbook [-h] [--version] {bugs,debt,tagged} ..."
     assert f"snagbook {__version__}" in lines
     assert "snagbook bugs: error: the following arguments are required: command" in lines
 

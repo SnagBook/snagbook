@@ -9,12 +9,13 @@ import json
 import sys
 import unicodedata
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Any, NoReturn, TextIO
 
-from snagbook import __version__, check, index, write
+from snagbook import __version__, check, index, query, write
 from snagbook.grammar import EntryError
-from snagbook.project import Ledger, Project, Refusal, Unfinished, load_project
-from snagbook.registers import REGISTERS, Register
+from snagbook.project import Project, Refusal, Unfinished, load_project
+from snagbook.registers import REGISTERS, Entry, Register
 
 
 def _escaped(character: str) -> str:
@@ -50,16 +51,18 @@ class _Parser(argparse.ArgumentParser):
         raise SystemExit(2)
 
 
-Handler = Callable[[Project, Ledger, argparse.Namespace], int]
+Handler = Callable[[Project, argparse.Namespace], int]
 
 
-def _index(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
+def _index(project: Project, args: argparse.Namespace) -> int:
+    ledger = project.ledgers[args.register]
     written = index.regenerate(project, ledger)
     emit(f"{ledger.index}: {'regenerated' if written else 'already current'}")
     return 0
 
 
-def _check(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
+def _check(project: Project, args: argparse.Namespace) -> int:
+    ledger = project.ledgers[args.register]
     findings = check.run_checks(project, ledger, args.base)
     if not ledger.check_paths:
         emit("snagbook: `dead-path` is off: `check_paths = false`", stream=sys.stderr)
@@ -75,7 +78,8 @@ def _check(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
     return 1 if findings else 0
 
 
-def _new(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
+def _new(project: Project, args: argparse.Namespace) -> int:
+    ledger = project.ledgers[args.register]
     scalars, listed = write.template_keys(ledger.register)
     values = {key: getattr(args, key) or "" for key in scalars}
     lists = {key: tuple(getattr(args, key) or ()) for key in listed}
@@ -86,7 +90,8 @@ def _new(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
     return 0
 
 
-def _renumber(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
+def _renumber(project: Project, args: argparse.Namespace) -> int:
+    ledger = project.ledgers[args.register]
     old = args.old
     moved = write.renumber(project, ledger, old, fetch=not args.no_fetch)
     if moved.warning:
@@ -104,6 +109,47 @@ def _renumber(project: Project, ledger: Ledger, args: argparse.Namespace) -> int
         emit(f"{old} folded into {moved.new}, which held its text but for `id:`")
     else:
         emit(f"{old} moved to {moved.new}")
+    return 0
+
+
+def _emit_entries(entries: list[Entry], *, as_json: bool) -> None:
+    """One line per entry: id, level, area, title; `--json` rows add status, tags and path."""
+    if as_json:
+        rows = [
+            {
+                "id": entry.id,
+                "level": query.level(entry),
+                "area": entry.fields["area"],
+                "title": entry.title,
+                "status": entry.status,
+                "tags": list(entry.lists["tags"]),
+                "path": entry.path,
+            }
+            for entry in entries
+        ]
+        emit(json.dumps(rows))
+    else:
+        for entry in entries:
+            emit(f"{entry.id}  {query.level(entry)}  {entry.fields['area']}  {entry.title}")
+
+
+def _touching(project: Project, args: argparse.Namespace) -> int:
+    ledger = project.ledgers[args.register]
+    entries = query.touching(project, ledger, args.paths, Path.cwd())
+    _emit_entries(entries, as_json=args.json)
+    return 0
+
+
+def _tagged(project: Project, args: argparse.Namespace) -> int:
+    if args.tags:
+        _emit_entries(query.tagged(project, tuple(args.tags)), as_json=args.json)
+    else:
+        counts = query.tag_counts(project)
+        if args.json:
+            emit(json.dumps(counts))
+        else:
+            for tag, per in counts.items():
+                emit(f"{tag}  " + "  ".join(f"{name} {count}" for name, count in per.items()))
     return 0
 
 
@@ -140,6 +186,15 @@ def build_parser() -> argparse.ArgumentParser:
         checker.add_argument("--base", metavar="REF", help="also report entries removed since REF")
         checker.add_argument("--json", action="store_true", help="print the findings as JSON")
         checker.set_defaults(handler=_check)
+        if "paths" in register.lists:
+            toucher = commands.add_parser("touching", help="live debt naming any of these paths")
+            toucher.add_argument("paths", nargs="+", metavar="PATH")
+            toucher.add_argument("--json", action="store_true", help="print the entries as JSON")
+            toucher.set_defaults(handler=_touching)
+    tagger = registers.add_parser("tagged", help="live entries by tag, or the tags in use")
+    tagger.add_argument("tags", nargs="*", metavar="TAG")
+    tagger.add_argument("--json", action="store_true", help="print the result as JSON")
+    tagger.set_defaults(handler=_tagged)
     return parser
 
 
@@ -153,7 +208,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args = build_parser().parse_args(argv)
         project = load_project()
         handler: Handler = args.handler
-        return handler(project, project.ledgers[args.register], args)
+        return handler(project, args)
     except SystemExit as stop:
         # argparse leaves through `SystemExit`, 0 for `--help` and `--version`, 2 for a usage
         # error; the exit code is this function's return value, never an exception.
