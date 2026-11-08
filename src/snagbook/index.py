@@ -19,7 +19,7 @@ from snagbook.project import (
     read_text,
     write_within,
 )
-from snagbook.registers import DIGITS, Entry, Section
+from snagbook.registers import DIGITS, Entry, Register, Section
 
 # The body starts at the first `## ` line, or at a conflict opener directly above it: when two
 # sides' counts differ, git opens the conflict at the heading itself.
@@ -61,12 +61,25 @@ def _cell(entry: Entry, key: str, link: str) -> str:
     return value.replace("\\", "\\\\").replace("|", "\\|").strip()
 
 
+def ranked(entries: list[Entry], section: Section, register: Register) -> list[Entry]:
+    """`entries` by each key `section` orders on, ranked by that key's vocabulary; ties keep the
+    order `entries` came in."""
+    orders = [register.vocabularies[key] for key in section.order]
+    return sorted(
+        entries,
+        key=lambda entry: [
+            order.index(entry.fields[key]) for key, order in zip(section.order, orders, strict=True)
+        ],
+    )
+
+
 def render_body(entries: list[Entry], ledger: Ledger) -> str:
-    """Every section in schema order, rows in the order `entries` comes in."""
+    """Every section in schema order, its rows `ranked`."""
     link = _link(ledger)
     blocks = []
     for section in ledger.register.sections:
-        rows = [entry for entry in entries if entry.status in section.statuses]
+        chosen = [entry for entry in entries if entry.status in section.statuses]
+        rows = ranked(chosen, section, ledger.register)
         lines = "".join(
             f"| {' | '.join(_cell(entry, key, link) for _, key in section.columns)} |\n"
             for entry in rows

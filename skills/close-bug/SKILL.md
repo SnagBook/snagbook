@@ -39,7 +39,16 @@ its number there, `check --base` reports `entry-removed`, and a mention of the o
 branch dangles until swept. So, on the branch that must yield, with `OLD` the claimed number:
 
 1. `git merge --abort`.
-2. `snagbook bugs renumber OLD`. On this branch every mention of `OLD` is this entry's, so the
-   sweep is exact, and the command picks the new number itself.
+2. Renumber the entry, its number read as data:
+
+```bash
+IFS= read -r old <<'NUMBER'
+<the claimed number>
+NUMBER
+snagbook bugs renumber "$old"
+```
+
+   On this branch every mention of `OLD` is this entry's, so the sweep is exact, and the command
+   picks the new number itself.
 3. Commit it.
 4. Merge again. Only the index conflicts: run `snagbook bugs index`, `git add` it, commit.

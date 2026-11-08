@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import Result, Run
+from conftest import Patch, Result, Run, refused
 
 from snagbook import __version__, cli, index
 from snagbook.cli import emit
@@ -61,15 +61,13 @@ def test_an_argument_carrying_a_newline_stays_on_one_line(run: Run) -> None:
 
 
 def test_argparse_messages_are_escaped(run: Run) -> None:
-    result = run("bugs", "index", "--bad\x1b]0;x\x07")
-    assert result.code == 2
-    assert result.out == ""
+    result = refused(run("bugs", "index", "--bad\x1b]0;x\x07"), "unrecognized arguments")
     assert "\x1b" not in result.err
     assert "\x07" not in result.err
     assert "unrecognized arguments: --bad\\x1b]0;x\\x07\n" in result.err
 
 
-def test_help_goes_to_stdout_uncoloured(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_help_goes_to_stdout_uncoloured(run: Run, monkeypatch: Patch) -> None:
     # Python 3.14 colours help when the environment asks; emit would show the codes escaped.
     monkeypatch.setenv("PYTHON_COLORS", "1")
     monkeypatch.setenv("FORCE_COLOR", "1")
@@ -81,9 +79,7 @@ def test_help_goes_to_stdout_uncoloured(run: Run, monkeypatch: pytest.MonkeyPatc
     assert result.err == ""
 
 
-def test_every_argparse_message_goes_through_emit(
-    run: Run, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_every_argparse_message_goes_through_emit(run: Run, monkeypatch: Patch) -> None:
     lines: list[str] = []
 
     def record(text: str, *, stream: object = None) -> None:
@@ -93,12 +89,12 @@ def test_every_argparse_message_goes_through_emit(
     for argv in (("--help",), ("--version",), ("bugs",)):
         result = run(*argv)
         assert (result.out, result.err) == ("", "")
-    assert lines[0] == "usage: snagbook [-h] [--version] {bugs} ..."
+    assert lines[0] == "usage: snagbook [-h] [--version] {bugs,debt,tagged} ..."
     assert f"snagbook {__version__}" in lines
     assert "snagbook bugs: error: the following arguments are required: command" in lines
 
 
-def test_an_ascii_console_does_not_crash_on_a_dash(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_an_ascii_console_does_not_crash_on_a_dash(monkeypatch: Patch) -> None:
     stream = io.TextIOWrapper(io.BytesIO(), encoding="ascii")
     monkeypatch.setattr(sys, "stderr", stream)
     assert cli.main(["bugs", "\u2014"]) == 2
@@ -107,7 +103,7 @@ def test_an_ascii_console_does_not_crash_on_a_dash(monkeypatch: pytest.MonkeyPat
 
 
 def test_a_stream_that_is_not_a_text_file_is_written_as_it_is(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: Patch,
 ) -> None:
     stream = io.StringIO()
     monkeypatch.setattr(sys, "stdout", stream)
@@ -115,29 +111,29 @@ def test_a_stream_that_is_not_a_text_file_is_written_as_it_is(
     assert stream.getvalue() == f"snagbook {__version__}\n"
 
 
-def test_an_internal_error_is_one_escaped_line_and_exit_2(
-    repo: Path, run: Run, monkeypatch: pytest.MonkeyPatch
+INTERNAL = "snagbook: internal error: RuntimeError: first\\nsecond\\x1b\n"
+UNFINISHED = "the entry is filed; run `snagbook bugs index`"
+
+
+@pytest.mark.parametrize(
+    ("raised", "expected"),
+    [
+        (RuntimeError("first\nsecond\x1b"), (2, "", INTERNAL)),
+        (Unfinished(UNFINISHED), (1, "", f"snagbook: {UNFINISHED}\n")),
+    ],
+    ids=["internal-error-is-one-escaped-line", "unfinished-work"],
+)
+def test_a_failure_inside_a_command_is_one_line_and_its_exit_code(
+    repo: Path, run: Run, monkeypatch: Patch, raised: Exception, expected: tuple[int, str, str]
 ) -> None:
     def broken(*_: Any) -> bool:
-        raise RuntimeError("first\nsecond\x1b")
+        raise raised
 
     monkeypatch.setattr(index, "regenerate", broken)
-    assert run("bugs", "index") == Result(
-        2, "", "snagbook: internal error: RuntimeError: first\\nsecond\\x1b\n"
-    )
+    assert run("bugs", "index") == expected
 
 
-def test_unfinished_work_exits_1(repo: Path, run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
-    def unfinished(*_: Any) -> bool:
-        raise Unfinished("the entry is filed; run `snagbook bugs index`")
-
-    monkeypatch.setattr(index, "regenerate", unfinished)
-    assert run("bugs", "index") == Result(
-        1, "", "snagbook: the entry is filed; run `snagbook bugs index`\n"
-    )
-
-
-def test_a_refusal_exits_2(tmp_path: Path, run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_refusal_exits_2(tmp_path: Path, run: Run, monkeypatch: Patch) -> None:
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
     monkeypatch.chdir(tmp_path)
     assert run("bugs", "index") == Result(2, "", "snagbook: not inside a git work tree\n")

@@ -9,10 +9,11 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import Result, Run, commit, entry, git, write
+from conftest import POSIX_ONLY, Result, Run, commit, entry, git, refused, write
 
 
 def removed(run: Run, base: str = "main") -> tuple[int, list[str]]:
@@ -91,17 +92,6 @@ def test_a_rename_in_case_alone_fires_by_exact_listing(repo: Path, run: Run) -> 
     assert removed(run) == (1, ["docs/bugs/BR-001.md"])
 
 
-def test_a_subproject_names_its_entries_from_its_own_root(repo: Path, run: Run) -> None:
-    write(repo, "sub/snagbook.toml", "")
-    entry(repo, "BR-001", directory="sub/docs/bugs")
-    entry(repo, "BR-001")
-    commit("two projects")
-    git("switch", "-qc", "topic")
-    (repo / "sub/docs/bugs/BR-001.md").unlink()
-    os.chdir(repo / "sub")
-    assert removed(run) == (1, ["docs/bugs/BR-001.md"])
-
-
 @pytest.mark.parametrize("spelling", ["./bugs", "bugs/", "bugs/."])
 def test_a_directory_spelled_otherwise_still_finds_the_deletion(
     repo: Path, run: Run, spelling: str
@@ -114,17 +104,31 @@ def test_a_directory_spelled_otherwise_still_finds_the_deletion(
     assert removed(run) == (1, ["bugs/BR-001.md"])
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows names cannot hold a colon")
-def test_a_directory_spelled_as_pathspec_magic_is_read_literally(repo: Path, run: Run) -> None:
-    # Read as magic, `:(top)bugs` would list the repository top's `bugs`, not this project's.
-    write(repo, "sub/snagbook.toml", '[bugs]\ndirectory = ":(top)bugs"\n')
-    entry(repo, "BR-001", directory="bugs")
-    entry(repo, "BR-003", directory="sub/:(top)bugs")
-    commit("two ledgers")
+@pytest.mark.parametrize(
+    ("config", "outer", "inner"),
+    [
+        pytest.param("", "docs/bugs", "docs/bugs", id="subproject-names-its-own-entries"),
+        # Read as magic, `:(top)bugs` would list the repository top's `bugs`, not this project's.
+        pytest.param(
+            '[bugs]\ndirectory = ":(top)bugs"\n',
+            "bugs",
+            ":(top)bugs",
+            marks=POSIX_ONLY,
+            id="pathspec-magic-read-literally",
+        ),
+    ],
+)
+def test_a_subproject_lists_its_own_directory(
+    repo: Path, run: Run, config: str, outer: str, inner: str
+) -> None:
+    write(repo, "sub/snagbook.toml", config)
+    entry(repo, "BR-001", directory=outer)
+    entry(repo, "BR-001", directory=f"sub/{inner}")
+    commit("two projects")
     git("switch", "-qc", "topic")
-    (repo / "sub/:(top)bugs/BR-003.md").unlink()
+    (repo / f"sub/{inner}/BR-001.md").unlink()
     os.chdir(repo / "sub")
-    assert removed(run) == (1, [":(top)bugs/BR-003.md"])
+    assert removed(run) == (1, [f"{inner}/BR-001.md"])
 
 
 def test_only_entry_names_directly_under_the_directory_count(repo: Path, run: Run) -> None:
@@ -156,10 +160,7 @@ def test_a_fork_ledger_behind_a_symlink_is_refused(repo: Path, run: Run, link: s
     git("switch", "-qc", "topic")
     git("rm", "-q", "--cached", link)
     entry(repo, "BR-001")
-    result = run("bugs", "check", "--base", "main")
-    assert result.code == 2
-    assert f"'{link}' is a symlink" in result.err
-    assert result.out == ""
+    refused(run("bugs", "check", "--base", "main"), f"'{link}' is a symlink")
 
 
 def test_a_fork_with_no_ledger_passes(repo: Path, run: Run) -> None:
@@ -178,18 +179,11 @@ def test_a_failing_listing_is_a_refusal_never_green(repo: Path, run: Run) -> Non
     loose = repo / ".git" / "objects" / tree[:2] / tree[2:]
     loose.chmod(0o644)
     loose.unlink()
-    result = run("bugs", "check", "--base", "main")
-    assert result.code == 2
-    assert "ls-tree" in result.err
-    assert result.out == ""
+    refused(run("bugs", "check", "--base", "main"), "ls-tree")
 
 
-def refused(run: Run, base: str) -> Result:
-    result = run("bugs", "check", f"--base={base}")
-    assert result.code == 2
-    assert "fetch-depth: 0" in result.err
-    assert result.out == ""
-    return result
+def refused_base(run: Run, base: str) -> Result:
+    return refused(run("bugs", "check", f"--base={base}"), "fetch-depth: 0")
 
 
 # `--octopus` is the case: `merge-base --all --octopus HEAD` answers HEAD itself, exit 0, so the
@@ -199,19 +193,29 @@ def test_a_base_that_looks_like_an_option_is_refused(repo: Path, run: Run, base:
     entry(repo, "BR-001")
     commit("root")
     (repo / "docs/bugs/BR-001.md").unlink()
-    refused(run, base)
+    refused_base(run, base)
 
 
-def test_an_unknown_base_is_refused(repo: Path, run: Run) -> None:
-    commit("root")
-    refused(run, "no-such-ref")
-
-
-def test_a_base_with_no_common_history_is_refused(repo: Path, run: Run) -> None:
+def unrelated_history(root: Path) -> None:
     commit("root")
     git("switch", "-q", "--orphan", "other")
     commit("unrelated")
-    refused(run, "main")
+
+
+@pytest.mark.parametrize(
+    ("layout", "base"),
+    [
+        (lambda root: commit("root"), "no-such-ref"),
+        (unrelated_history, "main"),
+        (lambda root: entry(root, "BR-001"), "main"),
+    ],
+    ids=["unknown-ref", "no-common-history", "no-commits"],
+)
+def test_a_base_with_no_fork_point_is_refused_with_no_git_error(
+    repo: Path, run: Run, layout: Callable[[Path], None], base: str
+) -> None:
+    layout(repo)
+    assert "fatal" not in refused_base(run, base).err
 
 
 def test_a_shallow_clone_is_refused(repo: Path, run: Run, tmp_path: Path) -> None:
@@ -221,13 +225,7 @@ def test_a_shallow_clone_is_refused(repo: Path, run: Run, tmp_path: Path) -> Non
     clone = tmp_path / "clone"
     git("clone", "-q", "--depth", "1", repo.as_uri(), str(clone))
     os.chdir(clone)
-    refused(run, "origin/main")
-
-
-def test_no_commits_is_a_refusal_with_no_git_error(repo: Path, run: Run) -> None:
-    entry(repo, "BR-001")
-    result = refused(run, "main")
-    assert "fatal" not in result.err
+    refused_base(run, "origin/main")
 
 
 def test_a_detached_head_is_checked(repo: Path, run: Run) -> None:

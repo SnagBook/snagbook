@@ -11,6 +11,7 @@ from snagbook.grammar import EntryError, field_line, list_line
 from snagbook.registers import (
     ANY_ID,
     BUGS,
+    DEBT,
     REGISTERS,
     Entry,
     format_id,
@@ -27,6 +28,9 @@ BASE = {
     "area": "parser",
     "found": "2026-01-02",
 }
+
+
+BUGS_SCALARS = ("severity", "area", "found", "source", "fixed_in")
 
 
 def text(fields: dict[str, str], body: str = "\nBody.\n") -> str:
@@ -74,13 +78,7 @@ def test_a_void_entry_needs_no_severity_area_source_or_fixed_in() -> None:
         {"id": "BR-001", "title": "never issued", "status": "void", "found": "2026-01-02"}
     )
     assert entry.status == "void"
-    assert entry.fields == {
-        "severity": "",
-        "area": "",
-        "found": "2026-01-02",
-        "source": "",
-        "fixed_in": "",
-    }
+    assert entry.fields == {**dict.fromkeys(BUGS_SCALARS, ""), "found": "2026-01-02"}
     assert entry.lists == {"tags": (), "related": ()}
 
 
@@ -90,13 +88,16 @@ def test_an_open_or_rejected_entry_may_leave_out_fixed_in_and_related(status: st
     assert (entry.fields["fixed_in"], entry.lists["related"]) == ("", ())
 
 
-def test_keys_may_come_in_any_order() -> None:
-    assert parse(dict(reversed(BASE.items()))) == parse(BASE)
-
-
-def test_quoting_may_be_mixed() -> None:
-    quoted = {key: f'"{value}"' for key, value in BASE.items() if key != "area"}
-    assert parse({**BASE, **quoted}) == parse(BASE)
+@pytest.mark.parametrize(
+    "fields",
+    [
+        dict(reversed(BASE.items())),
+        {key: f'"{value}"' for key, value in BASE.items() if key != "area"},
+    ],
+    ids=["any-key-order", "mixed-quoting"],
+)
+def test_order_and_quoting_change_nothing(fields: dict[str, str]) -> None:
+    assert parse({**BASE, **fields}) == parse(BASE)
 
 
 def test_bare_related_and_fixed_in_are_empty() -> None:
@@ -158,18 +159,17 @@ def test_a_bare_empty_key_stays_accepted_where_it_is_not_required() -> None:
     assert (entry.fields["severity"], entry.fields["area"]) == ("", "")
 
 
-def test_a_duplicate_key_is_refused_naming_it() -> None:
-    with pytest.raises(EntryError, match=f"{PATH}:8: duplicate key `area`"):
-        parse_entry(
-            text(BASE).replace("found: 2026-01-02\n", "found: 2026-01-02\narea: again\n"),
-            PATH,
-            BUGS,
-        )
-
-
-def test_a_nested_line_is_refused() -> None:
-    with pytest.raises(EntryError, match=f"{PATH}:5: nested frontmatter"):
-        parse_entry(text(BASE).replace("status: open\n", "status: open\n  sub: x\n"), PATH, BUGS)
+@pytest.mark.parametrize(
+    ("old", "new", "message"),
+    [
+        ("found: 2026-01-02\n", "found: 2026-01-02\narea: again\n", ":8: duplicate key `area`"),
+        ("status: open\n", "status: open\n  sub: x\n", ":5: nested frontmatter"),
+    ],
+    ids=["duplicate-key", "nested-line"],
+)
+def test_a_line_the_grammar_cannot_read_is_refused(old: str, new: str, message: str) -> None:
+    with pytest.raises(EntryError, match=f"{PATH}{message}"):
+        parse_entry(text(BASE).replace(old, new), PATH, BUGS)
 
 
 def test_arabic_indic_digits_are_not_an_identifier() -> None:
@@ -200,7 +200,7 @@ def test_identifiers() -> None:
 
 
 def test_the_bug_register_is_the_spec_table() -> None:
-    assert REGISTERS == {"bugs": BUGS}
+    assert REGISTERS == {"bugs": BUGS, "debt": DEBT}
     assert (BUGS.prefix, BUGS.directory, BUGS.index) == ("BR", "docs/bugs", "docs/bug-reports.md")
     assert " ".join(BUGS.keys) == "id title status severity area tags found source fixed_in related"
     assert BUGS.required == ("id", "title", "status", "found")
@@ -237,3 +237,40 @@ def test_the_template_parses_once_filled() -> None:
     )
     assert entry.lists == {"tags": ("food",), "related": ("TD-002",)}
     assert f"{BUGS.evidence_label} " in entry.body
+
+
+def test_the_debt_register_is_the_spec_table() -> None:
+    assert (DEBT.prefix, DEBT.directory, DEBT.index) == ("TD", "docs/debt", "docs/tech-debt.md")
+    assert " ".join(DEBT.keys) == (
+        "id title status category area tags impact size gate blocked_by paths found source "
+        "closed_in related"
+    )
+    assert DEBT.required_unless_void == ("category", "area", "impact", "size", "gate")
+    assert (DEBT.statuses, DEBT.live) == (("open", "done", "dropped", "void"), ("open",))
+    assert DEBT.vocabularies["size"] == ("XS", "S", "M", "L", "XL")
+
+
+DEBT_HEAD = (
+    "---\nid: TD-001\ntitle: t\nstatus: open\ncategory: c\narea: a\nimpact: low\nsize: S\n"
+    "gate: g\nfound: 2026-01-02\n"
+)
+
+
+def parse_debt(size_and_more: str) -> Entry:
+    text = DEBT_HEAD.replace("size: S", size_and_more) + "---\n"
+    return parse_entry(text, "docs/debt/TD-001.md", DEBT)
+
+
+def test_debt_lists_read_paths_and_name_either_register() -> None:
+    lists = parse_debt("size: S\npaths: [a/b, c]\nblocked_by: []\nrelated: [BR-001]").lists
+    assert (lists["paths"], lists["blocked_by"]) == (("a/b", "c"), ())
+    assert lists["related"] == ("BR-001",)
+    assert parse_debt("size: S\nblocked_by: [TD-002, BR-003]").lists["blocked_by"] == (
+        "TD-002",
+        "BR-003",
+    )
+
+
+def test_a_debt_size_outside_the_vocabulary_is_refused() -> None:
+    with pytest.raises(EntryError, match="`size` must be one of XS, S, M, L, XL, got 'XXL'"):
+        parse_debt("size: XXL")

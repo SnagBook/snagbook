@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import NamedTuple
 
 _IDENTITY = {
     **{f"GIT_{role}_NAME": "Clean Room" for role in ("AUTHOR", "COMMITTER")},
@@ -59,53 +60,100 @@ def outside_any_checkout() -> None:
     require(inside.returncode != 0, "run this from a directory outside any checkout")
 
 
-def walk(repo: Path) -> None:
-    """`new`, `check`, `index`, `renumber`, then a branch deleting an entry and a red `--base`."""
-    step(repo.parent, "git", "init", "--quiet", "--initial-branch=main", str(repo))
+class Layout(NamedTuple):
+    register: str
+    prefix: str
+    directory: str
+    index: str
+
+
+def commit(repo: Path, message: str) -> None:
+    step(repo, "git", "add", "-A")
+    step(repo, "git", "commit", "--quiet", "-m", message)
+
+
+def lifecycle(repo: Path, layout: Layout, new: list[str]) -> None:
+    """What the two registers share: `new`, `check`, `index`, `renumber`, then a branch deleting
+    an entry and a red `--base`. `new` is the arguments of one entry, after its title."""
+
+    register, prefix, directory, index = layout
 
     def snagbook(*args: str, expect: int = 0) -> str:
-        return step(repo, "snagbook", "bugs", *args, expect=expect)
+        return step(repo, "snagbook", register, *args, expect=expect)
 
-    def commit(message: str) -> None:
-        step(repo, "git", "add", "-A")
-        step(repo, "git", "commit", "--quiet", "-m", message)
-
-    require(snagbook("check") == "bugs check: ok\n", "an empty ledger is not ok")
-    filed = snagbook("new", "the first defect", "--severity", "low", "--area", "parser")
-    require(filed == "docs/bugs/BR-001.md\n", "the first entry is not BR-001")
-    require((repo / "docs/bugs/BR-001.md").is_file(), "`new` wrote no entry")
-    require((repo / "docs/bug-reports.md").is_file(), "`new` wrote no index")
-    (repo / "notes.md").write_text("see BR-001\n", encoding="utf-8")
-    filed = snagbook("new", "the second defect", "--severity", "medium", "--area", "cli")
-    require(filed == "docs/bugs/BR-002.md\n", "the second entry is not BR-002")
+    first, second = f"{directory}/{prefix}-001.md", f"{directory}/{prefix}-002.md"
+    note = repo / f"notes-{register}.md"
+    require(snagbook("check") == f"{register} check: ok\n", "an empty ledger is not ok")
+    require(snagbook("new", "the first entry", *new) == f"{first}\n", "the first is not 001")
+    require((repo / first).is_file(), "`new` wrote no entry")
+    require((repo / index).is_file(), "`new` wrote no index")
+    note.write_text(f"see {prefix}-001\n", encoding="utf-8")
+    require(snagbook("new", "the second entry", *new) == f"{second}\n", "the second is not 002")
+    if "FILL:" in (repo / first).read_text(encoding="utf-8"):
+        # A debt entry is red until its three body lines are filled, and says which they are.
+        require("unfilled-body-line" in snagbook("check", expect=1), "an unfilled entry is ok")
+        for entry in (repo / first, repo / second):
+            text = entry.read_text(encoding="utf-8")
+            entry.write_text(text.replace("FILL: \u2026", "filled in"), encoding="utf-8")
     snagbook("check")
     require("already current" in snagbook("index"), "`new` left the index stale")
-    commit("two entries and a note")
+    commit(repo, f"{register}: two entries and a note")
 
-    (repo / "docs/bug-reports.md").write_text("# Bug reports\n", encoding="utf-8")
+    (repo / index).write_text("# Index\n", encoding="utf-8")
     snagbook("check", expect=1)
     require("regenerated" in snagbook("index"), "`index` did not repair the index")
 
-    moved = snagbook("renumber", "BR-001")
-    require(moved == "BR-001 moved to BR-003\n", "the move did not take the next number")
-    require(not (repo / "docs/bugs/BR-001.md").exists(), "`renumber` left the old entry")
-    require((repo / "docs/bugs/BR-003.md").is_file(), "`renumber` wrote no new entry")
-    note = (repo / "notes.md").read_text(encoding="utf-8")
-    require(note == "see BR-003\n", "`renumber` did not sweep the note")
+    moved = snagbook("renumber", f"{prefix}-001")
+    require(
+        moved == f"{prefix}-001 moved to {prefix}-003\n", "the move did not take the next number"
+    )
+    require(not (repo / first).exists(), "`renumber` left the old entry")
+    require((repo / f"{directory}/{prefix}-003.md").is_file(), "`renumber` wrote no new entry")
+    require(note.read_text(encoding="utf-8") == f"see {prefix}-003\n", "`renumber` missed the note")
     snagbook("check")
-    commit("the first entry moved")
+    commit(repo, f"{register}: the first entry moved")
 
-    step(repo, "git", "switch", "--quiet", "--create", "delete-an-entry")
-    step(repo, "git", "rm", "--quiet", "docs/bugs/BR-002.md")
+    step(repo, "git", "switch", "--quiet", "--create", f"delete-{register}")
+    step(repo, "git", "rm", "--quiet", second)
     # `index` refuses a row with no entry behind it, so the row goes by hand, as it would.
-    index = repo / "docs/bug-reports.md"
-    rows = index.read_text(encoding="utf-8").splitlines(keepends=True)
-    index.write_text("".join(row for row in rows if "BR-002" not in row), encoding="utf-8")
+    rows = (repo / index).read_text(encoding="utf-8").splitlines(keepends=True)
+    kept = "".join(row for row in rows if f"{prefix}-002" not in row)
+    (repo / index).write_text(kept, encoding="utf-8")
     require("regenerated" in snagbook("index"), "`index` left the index as it was")
-    commit("an entry deleted")
+    commit(repo, f"{register}: an entry deleted")
     snagbook("check")
     removed = snagbook("check", "--base", "main", expect=1)
-    require("docs/bugs/BR-002.md: [entry-removed]" in removed, "`--base` missed the deletion")
+    require(f"{second}: [entry-removed]" in removed, "`--base` missed the deletion")
+    step(repo, "git", "switch", "--quiet", "main")
+
+
+def walk(repo: Path) -> None:
+    """Both registers' lifecycle, then debt's red-then-green body, `touching` and `tagged`."""
+    step(repo.parent, "git", "init", "--quiet", "--initial-branch=main", str(repo))
+    (repo / "src").mkdir()
+    (repo / "src/app.py").write_text("x = 1\n", encoding="utf-8")
+    commit(repo, "a source file")
+
+    bug = ["--severity", "low", "--area", "parser", "--tags", "alpha"]
+    lifecycle(repo, Layout("bugs", "BR", "docs/bugs", "docs/bug-reports.md"), bug)
+
+    debt = ["--category", "dup", "--area", "parser", "--impact", "high", "--size", "S"]
+    debt += ["--gate", "touch", "--paths", "src/app.py", "--tags", "alpha", "beta"]
+    lifecycle(repo, Layout("debt", "TD", "docs/debt", "docs/tech-debt.md"), debt)
+
+    def query(*argv: str) -> str:
+        return step(repo, "snagbook", *argv)
+
+    touching = query("debt", "touching", "src/app.py").splitlines()
+    require(len(touching) == 2, "`touching` missed an entry")
+    require(touching[0].startswith("TD-002  high  parser  "), "`touching` is out of order")
+    require(query("debt", "touching", "docs") == "", "`touching` named an unrelated path")
+    vocabulary = query("tagged")
+    require("alpha  bugs 2  debt 2" in vocabulary, "`tagged` miscounted a tag in use")
+    require("beta  bugs 0  debt 2" in vocabulary, "`tagged` missed a tag")
+    require(len(query("tagged", "beta").splitlines()) == 2, "`tagged beta` is off")
+    require(len(query("tagged", "alpha").splitlines()) == 4, "`tagged alpha` missed a register")
+    require(query("tagged", "unused") == "", "`tagged` named an entry for an unused tag")
 
 
 def main() -> int:

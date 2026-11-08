@@ -142,11 +142,13 @@ jobs:
           mkdir "$HOME" "$RUNNER_TEMP/outside"
           cd "$RUNNER_TEMP/outside"
           python3 -I "$GITHUB_WORKSPACE/scripts/clean_room.py"
-      - name: The built wheel checks this repository against main
+      - name: The built wheel checks both registers of this repository against main
         if: github.event_name == 'pull_request'
         env:
           HOME: ${{ runner.temp }}/run-home
-        run: snagbook bugs check --base origin/main
+        run: |
+          snagbook bugs check --base origin/main
+          snagbook debt check --base origin/main
 
   # The gate reads every tracked file and every ref's history, so it needs the whole history.
   # `--prove` shows only this: each sample of the list fails when seeded in the tree, in history or

@@ -175,6 +175,10 @@ _LEDGER_KEYS: _Kinds = {
     "directory": (lambda value: isinstance(value, str), "a string"),
     "index": (lambda value: isinstance(value, str), "a string"),
     "extra_keys": (_strings, "a list of strings"),
+}
+# `check_paths` turns off a rule over a `paths` list, so a register with none has no such key.
+_PATHS_KEYS: _Kinds = {
+    **_LEDGER_KEYS,
     "check_paths": (lambda value: isinstance(value, bool), "true or false"),
 }
 _TAGS_KEYS: _Kinds = {"allowed": (_strings, "a list of strings")}
@@ -223,7 +227,7 @@ def load_project(start: Path | None = None) -> Project:
     config = _config(root) if os.path.lexists(root / CONFIG) else {}
     ledgers: dict[str, Ledger] = {}
     for name, register in REGISTERS.items():
-        table = _table(config, name, _LEDGER_KEYS)
+        table = _table(config, name, _PATHS_KEYS if "paths" in register.lists else _LEDGER_KEYS)
         extra = tuple(table.get("extra_keys", ()))
         clash = [key for key in extra if key in register.keys]
         if clash:
