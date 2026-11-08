@@ -72,6 +72,34 @@ jobs:
       - name: Types
         run: uv run mypy
 
+  # Installed from the repository itself into a scratch config directory. Claude Code is pinned so
+  # a release of it cannot turn this red without a change here.
+  plugin:
+    name: Plugin validates and installs
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+      - name: The plugin and marketplace validate, pass the plugin directory's checks, and install
+        env:
+          CLAUDE_CONFIG_DIR: ${{ runner.temp }}/claude
+        run: |
+          # 2.1.305 is the first release whose validate knows --profile directory.
+          claude() { npx --yes @anthropic-ai/claude-code@2.1.305 "$@"; }
+          claude plugin validate .claude-plugin/plugin.json --strict
+          claude plugin validate .claude-plugin/marketplace.json --strict
+          # Not --strict here while the plugin has no icon, a publication item and the one
+          # warning this profile raises; any error still fails it.
+          claude plugin validate . --profile directory
+          claude plugin marketplace add ./
+          claude plugin install snagbook@snagbook
+          cmp "$CLAUDE_CONFIG_DIR"/plugins/cache/snagbook/snagbook/*/skills/file-bug/SKILL.md skills/file-bug/SKILL.md
+
   # Nothing from a private project may reach this repository: the gate reads every tracked file
   # and every ref's history, so it needs the whole history, and it proves its own list fails
   # where it must before its pass counts for anything.

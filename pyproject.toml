@@ -39,7 +39,7 @@ path = "src/snagbook/__init__.py"
 
 # What building and testing need; the repository's CI files stay on GitHub.
 [tool.hatch.build.targets.sdist]
-include = ["/src", "/tests", "/.claude-plugin", "/CHANGELOG.md"]
+include = ["/src", "/tests", "/skills", "/.claude-plugin", "/CHANGELOG.md"]
 
 [tool.uv]
 build-constraint-dependencies = ["hatchling==1.32.4"]
