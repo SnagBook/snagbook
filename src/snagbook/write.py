@@ -14,7 +14,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 
-from snagbook.grammar import ID_LINE, field_line, list_line
+from snagbook.grammar import field_line, list_line
 from snagbook.index import index_text, refuse_destruction, regenerate
 from snagbook.project import (
     GitTimeout,
@@ -182,6 +182,11 @@ def file_entry(  # noqa: PLR0913 - the interface Task 8 and the CLI share
     return Filed(relative, identifier, warning)
 
 
+def _word(identifier: str) -> re.Pattern[bytes]:
+    """`identifier` as a word, on bytes, so line ends and non-UTF-8 text survive a rewrite."""
+    return re.compile(rb"(?<![A-Za-z0-9_])" + re.escape(identifier.encode()) + rb"(?![A-Za-z0-9_])")
+
+
 def _sweep(project: Project, ledger: Ledger, old: str, new: str) -> tuple[tuple[str, str], ...]:
     """`old` to `new` as a word, on bytes, in every file git's search names, except marked files,
     the index, and the two endpoints, told by identity: a filesystem that folds case spells
@@ -190,7 +195,7 @@ def _sweep(project: Project, ledger: Ledger, old: str, new: str) -> tuple[tuple[
     named, unread = files_naming(project, old)
     unswept = [("git grep", line) for line in unread]
     ends = [os.lstat(contained(project.root, f"{ledger.directory}/{end}.md")) for end in (old, new)]
-    word = re.compile(rb"(?<![A-Za-z0-9_])" + re.escape(old.encode()) + rb"(?![A-Za-z0-9_])")
+    word = _word(old)
     for name in named:
         if name in skip:
             continue
@@ -237,13 +242,14 @@ def renumber(project: Project, ledger: Ledger, old: str, *, fetch: bool) -> Move
     try:
         if source is None:
             return _gone(project, ledger, old)
-        text = read_text(project.root, source.path, raw=True)
+        data = read_text(project.root, source.path, raw=True).encode("utf-8")
+        word = _word(old)
         twins = [
             entry.id
             for entry in entries.values()
             if entry.id != old
-            and read_text(project.root, entry.path, raw=True)
-            == ID_LINE.sub(f"id: {entry.id}", text, count=1)
+            and read_text(project.root, entry.path, raw=True).encode("utf-8")
+            == word.sub(entry.id.encode(), data)
         ]
         warning = None
         if twins:
@@ -252,7 +258,7 @@ def renumber(project: Project, ledger: Ledger, old: str, *, fetch: bool) -> Move
             number, warning = allocate(project, ledger, fetch=fetch)
             while True:
                 new, relative = _named(ledger, number)
-                moved = ID_LINE.sub(f"id: {new}", text, count=1).encode("utf-8")
+                moved = word.sub(new.encode(), data)
                 try:
                     write_within(project.root, relative, moved, exclusive=True)
                     break

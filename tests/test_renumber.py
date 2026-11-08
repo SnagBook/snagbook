@@ -68,7 +68,7 @@ def test_a_move_rewrites_mentions_and_leaves_the_rest(repo: Path, run: Run) -> N
     assert (repo / "docs/notes.md").read_text() == "BR-003, not BR-0010 nor XBR-001 nor BR-001x.\n"
     assert "related: [BR-003]\n" in (repo / "docs/bugs/BR-002.md").read_text()
     moved = (repo / "docs/bugs/BR-003.md").read_text()
-    assert moved == bug("BR-003", body="The moved entry's own prose names BR-001.\n")
+    assert moved == bug("BR-003", body="The moved entry's own prose names BR-003.\n")
     assert (repo / "tests/sample.md").read_text() == "snagbook:fixtures\nBR-001 is sample data\n"
     assert (repo / "image.bin").read_bytes() == b"\x00\x01BR-001\x00"
     assert not (repo / "docs/bugs/BR-001.md").exists()
@@ -198,6 +198,20 @@ def test_a_re_run_after_success_writes_nothing(repo: Path, run: Run) -> None:
     assert tree(repo) == after
 
 
+def test_a_body_naming_its_own_number_moves_with_it(repo: Path, run: Run) -> None:
+    entry(repo, "BR-001", body="BR-001 repeats, and BR-001 again.\n")
+    indexed(run)
+    assert run("bugs", "renumber", "BR-001").out == "BR-001 moved to BR-002\n"
+    moved = (repo / "docs/bugs/BR-002.md").read_text()
+    assert moved == bug("BR-002", body="BR-002 repeats, and BR-002 again.\n")
+    assert run("bugs", "check") == (0, "bugs check: ok\n", "")
+    after = tree(repo)
+    again = run("bugs", "renumber", "BR-001")
+    assert again.code == 0
+    assert "nothing to move" in again.out
+    assert tree(repo) == after
+
+
 class Killed(BaseException):
     """A kill: not an `Exception`, so `main` does not turn it into an exit code."""
 
@@ -208,7 +222,7 @@ def scenario(root: Path) -> None:
     root.mkdir()
     subprocess.run(["git", "init", "-q", "--initial-branch=main", str(root)], check=True)
     os.chdir(root)
-    entry(root, "BR-001", body="Prose naming no number.\n")
+    entry(root, "BR-001", body="Prose naming BR-001.\n")
     related(root, "BR-002", "BR-001")
     write(root, "notes.md", "BR-001\n")
     write(root, "src/code.py", "# BR-001\n")
@@ -262,6 +276,10 @@ def test_every_kill_point_is_finished_by_the_same_command(
         kill_at[0] = point
         with pytest.raises(Killed):
             cli.main(command)
+        if point == 2:
+            # Killed in the sweep: `NEW.md` is complete, its own prose included, and `OLD.md` stays.
+            assert b"Prose naming BR-003." in (root / "docs/bugs/BR-003.md").read_bytes()
+            assert (root / "docs/bugs/BR-001.md").is_file()
         if point == len(points):
             # Killed at the index write: no OLD.md, an index still listing OLD.
             assert not (root / "docs/bugs/BR-001.md").exists()
@@ -270,30 +288,6 @@ def test_every_kill_point_is_finished_by_the_same_command(
         assert cli.main(command) == 0, (point, capsys.readouterr().err)
         assert tree(root) == expected, point
     capsys.readouterr()
-
-
-def test_prose_naming_the_old_number_needs_a_hand_edit_to_finish(
-    repo: Path, run: Run, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # The sweep leaves the moved entry's prose, so row 2 of the table sees a mention: refused,
-    # naming the file, and finished once a person has edited it.
-    entry(repo, "BR-001", body="Prose naming BR-001.\n")
-    indexed(run)
-
-    def killed(root: Path, relative: str, data: bytes, *, exclusive: bool = False) -> None:
-        raise Killed
-
-    with monkeypatch.context() as patch:
-        patch.setattr(index, "write_within", killed)
-        with pytest.raises(Killed):
-            cli.main(["bugs", "renumber", "BR-001"])
-    result = run("bugs", "renumber", "BR-001")
-    assert result.code == 2
-    assert "docs/bugs/BR-002.md still mentions BR-001" in result.err
-    write(repo, "docs/bugs/BR-002.md", bug("BR-002", body="Prose naming no number.\n"))
-    assert run("bugs", "renumber", "BR-001").code == 0
-    assert "BR-001" not in (repo / INDEX).read_text()
-    assert run("bugs", "check").code == 0
 
 
 @pytest.mark.parametrize(
