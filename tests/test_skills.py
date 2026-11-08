@@ -13,7 +13,7 @@ from snagbook.cli import build_parser
 from snagbook.grammar import split, unquote
 
 SKILLS_ROOT = Path(__file__).resolve().parents[1] / "skills"
-SKILLS = ("file-bug", "close-bug")
+SKILLS = ("file-bug", "close-bug", "file-debt", "fold-in")
 
 NEEDS_THE_COMMAND = (
     "This needs the `snagbook` command. If it is not on `PATH`, stop, tell the user it is missing "
@@ -27,7 +27,7 @@ AGENT_TOOLS = ("Read", "Grep", "Glob", "Bash", "Edit", "Write", "Agent", "Skill"
 ABSENT = ("uvx", "pip install", "claude")
 
 _FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
-_COMMAND_SPAN = re.compile(r"(?<!`)`(snagbook (?:bugs|debt) [^`]*)`(?!`)")
+_COMMAND_SPAN = re.compile(r"(?<!`)`(snagbook (?:(?:bugs|debt) |tagged)[^`]*)`(?!`)")
 _PLACEHOLDER = re.compile(r"<([^<>|]+)[^<>]*>")
 # The title's text in double quotes; `"$title"`, the variable the heredoc fills, is not.
 _DOUBLE_QUOTED_TITLE = re.compile(r'snagbook (?:bugs|debt) new +"(?!\$title")')
@@ -82,6 +82,10 @@ def test_every_command_a_skill_names_parses(skill: str) -> None:
             pytest.fail(f"the parser refuses {command!r}")
 
 
+def test_fold_in_names_tagged_as_a_command() -> None:
+    assert any(c.startswith("snagbook tagged ") for c in commands_in(text_of("fold-in")))
+
+
 @pytest.mark.parametrize("skill", SKILLS)
 def test_a_skill_opens_with_the_standing_lines(skill: str) -> None:
     heading, needs, data, *_ = body_of(skill).strip().split("\n\n")
@@ -103,8 +107,12 @@ def test_no_skill_models_a_double_quoted_title(skill: str) -> None:
     assert _DOUBLE_QUOTED_TITLE.search(text_of(skill)) is None
 
 
-def test_file_bug_gives_the_title_through_a_quoted_heredoc() -> None:
-    assert "IFS= read -r title <<'TITLE'\n" in text_of("file-bug")
+@pytest.mark.parametrize("skill", ["file-bug", "file-debt"])
+def test_each_free_text_field_has_its_own_quoted_heredoc(skill: str) -> None:
+    text = text_of(skill)
+    for field in ("title", "area"):
+        assert f"IFS= read -r {field} <<'{field.upper()}'\n" in text
+        assert f'"${field}"' in text
 
 
 @pytest.mark.parametrize("skill", SKILLS)
