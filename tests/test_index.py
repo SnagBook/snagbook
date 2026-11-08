@@ -158,6 +158,7 @@ def test_an_empty_index_gets_the_projects_header(repo: Path, run: Run) -> None:
 FOREIGN = [
     "| [BR-009](bugs/BR-009.md) | low | parser | a row with no entry | 2026-01-02 |",
     "| a row naming no identifier |",
+    "| a note | that names BR-001 in a later cell |",
     "\n## Notes\n\nkept by hand",
     "## Open  (1)",
     "## Open (one)",

@@ -329,6 +329,8 @@ def foreign_index(root: Path) -> tuple[str, ...]:
         (foreign_index, "a title", "not written by snagbook"),
         (lambda root: (), "a title\nsource: injected", "one line"),
         (lambda root: (), "a title\u2028source: injected", "one line"),
+        (lambda root: ("--tags", "Food"), "a title", "`tags` holds 'Food'"),
+        (lambda root: ("--related", "X-1"), "a title", "`related` holds 'X-1'"),
     ],
     ids=[
         "unknown-tag",
@@ -338,6 +340,8 @@ def foreign_index(root: Path) -> tuple[str, ...]:
         "foreign-index",
         "newline",
         "line-separator",
+        "tag-shape",
+        "related-shape",
     ],
 )
 def test_refused_with_nothing_written(

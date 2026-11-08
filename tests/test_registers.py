@@ -136,6 +136,8 @@ def test_crlf_and_cr_entries_read_as_lf_ones(newline: str) -> None:
         ({**BASE, "title": "a\u202eb"}, "title"),
         ({**BASE, "found": "2026-02-30"}, "found"),
         ({**BASE, "found": '""'}, "found"),
+        ({**BASE, "status": ""}, "status"),
+        ({**BASE, "title": ""}, "title"),
         ({**BASE, "status": '""'}, "status"),
         ({**BASE, "title": '""'}, "title"),
         ({**BASE, "severity": '""', "status": "void"}, "severity"),
