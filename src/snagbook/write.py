@@ -9,7 +9,7 @@ from __future__ import annotations
 import os
 import re
 import string
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 
@@ -39,7 +39,6 @@ _FIXED = {"identifier", "today", "title"}
 @dataclass(frozen=True)
 class Filed:
     relative: str
-    identifier: str
     warning: str | None
 
 
@@ -114,10 +113,19 @@ def allocate(project: Project, ledger: Ledger, *, fetch: bool) -> tuple[int, str
     return max(numbers, default=0) + 1, "; ".join(filter(None, warnings)) or None
 
 
-def _named(ledger: Ledger, number: int) -> tuple[str, str]:
-    """An entry's identifier and its root-relative path."""
-    identifier = format_id(ledger.register.prefix, number)
-    return identifier, f"{ledger.directory}/{identifier}.md"
+def _claim(
+    project: Project, ledger: Ledger, number: int, render: Callable[[str, str], bytes]
+) -> tuple[str, str]:
+    """Write `render(identifier, relative)` under the first free number from `number`, through the
+    one write path, exclusively; (identifier, relative) of what it took."""
+    while True:
+        identifier = format_id(ledger.register.prefix, number)
+        relative = f"{ledger.directory}/{identifier}.md"
+        try:
+            write_within(project.root, relative, render(identifier, relative), exclusive=True)
+            return identifier, relative
+        except FileExistsError:
+            number += 1
 
 
 def _one_line(value: str, name: str) -> None:
@@ -153,8 +161,8 @@ def file_entry(  # noqa: PLR0913 - the interface Task 8 and the CLI share
     lines.update((key, list_line(key, tuple(lists.get(key, ())))) for key in listed)
     extra = "".join(f"\n{key}:" for key in ledger.extra_keys)
     number, warning = allocate(project, ledger, fetch=fetch)
-    while True:
-        identifier, relative = _named(ledger, number)
+
+    def rendered(identifier: str, relative: str) -> bytes:
         text = register.template.format(
             identifier=identifier,
             title=field_line("title", title),
@@ -164,11 +172,9 @@ def file_entry(  # noqa: PLR0913 - the interface Task 8 and the CLI share
         head, fence, body = text.partition("\n---\n")
         text = head + extra + fence + body
         parse_entry(text, relative, register, ledger.extra_keys)
-        try:
-            write_within(project.root, relative, text.encode("utf-8"), exclusive=True)
-            break
-        except FileExistsError:
-            number += 1
+        return text.encode("utf-8")
+
+    _, relative = _claim(project, ledger, number, rendered)
     try:
         regenerate(project, ledger)
     except OSError as error:
@@ -177,7 +183,7 @@ def file_entry(  # noqa: PLR0913 - the interface Task 8 and the CLI share
             f"`snagbook {register.name} index`, not `new` again, which would file it twice"
         )
         raise Unfinished(f"{said}; {warning}" if warning else said) from error
-    return Filed(relative, identifier, warning)
+    return Filed(relative, warning)
 
 
 def _word(identifier: str) -> re.Pattern[bytes]:
@@ -254,14 +260,7 @@ def renumber(project: Project, ledger: Ledger, old: str, *, fetch: bool) -> Move
             new = twins[-1]
         else:
             number, warning = allocate(project, ledger, fetch=fetch)
-            while True:
-                new, relative = _named(ledger, number)
-                moved = word.sub(new.encode(), data)
-                try:
-                    write_within(project.root, relative, moved, exclusive=True)
-                    break
-                except FileExistsError:
-                    number += 1
+            new, _ = _claim(project, ledger, number, lambda name, _: word.sub(name.encode(), data))
         unswept = _sweep(project, ledger, old, new)
         if not unswept:
             remove_within(project.root, source.path)

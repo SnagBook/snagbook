@@ -12,14 +12,13 @@ from snagbook.registers import DIGITS, Register
 
 FIXTURE_MARKER = "snagbook:fixtures"
 # A user's config must not change the output's shape.
-_CONFIG = ("-c", "grep.fullName=false", "-c", "grep.column=false", "-c", "color.ui=false")
+_CONFIG = ("-c", "grep.fullName=false", "-c", "grep.column=false")
 # `-z -n -o`: path NUL line NUL match LF, one per match; a path may hold a newline, never a NUL.
 _MATCH = re.compile(r"([^\0]*)\0([0-9]+)\0([^\n]*)\n")
 
 
 def _grep(project: Project, *args: str) -> subprocess.CompletedProcess[str]:
-    # `--no-color` too: `color.grep=always` wins over `color.ui=false`, and every match would then
-    # fail the parse in silence.
+    # `--no-color`: `color.grep=always` would otherwise fail every match in the parse, in silence.
     done = git(project.root, *_CONFIG, "grep", "--no-color", "--untracked", "-I", "-z", *args)
     # Exit 1 is no match; stderr naming a file git could not read is not a failure.
     if done.returncode not in (0, 1):
