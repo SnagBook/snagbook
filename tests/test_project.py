@@ -272,7 +272,6 @@ def test_write_within_creates_directories_and_keeps_lf(repo: Path) -> None:
     assert sorted(os.listdir(repo / "docs" / "bugs")) == ["BR-001.md"]
 
 
-@POSIX_ONLY
 def flaky_replace(monkeypatch: pytest.MonkeyPatch, refusals: float) -> list[float]:
     """`os.replace` refusing its first `refusals` calls; the list holds each pause taken."""
     real = os.replace
@@ -313,6 +312,7 @@ def test_a_lasting_refusal_of_the_replace_is_raised_after_the_bound(
     assert os.listdir(repo / "docs") == ["index.md"]
 
 
+@POSIX_ONLY
 def test_write_within_keeps_an_existing_files_mode(repo: Path) -> None:
     path = write(repo, "tool.sh", "old\n")
     path.chmod(0o755)
