@@ -52,14 +52,15 @@ class Project:
 
 def git(root: Path, *args: str, timeout: float = 30) -> subprocess.CompletedProcess[str]:
     """Run git in `root` with an empty stdin, no prompt and a bound; the caller judges the exit.
-    Output is decoded once, after the run: text mode would turn a CR inside a name into LF."""
+    Output is decoded once, after the run: text mode would turn a CR inside a name into LF. The C
+    locale, because under a UTF-8 one `git grep -E` skips a line that is not valid UTF-8."""
     try:
         done = subprocess.run(
             ["git", *args],
             cwd=root,
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"},
             timeout=timeout,
             check=False,
         )

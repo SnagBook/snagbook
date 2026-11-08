@@ -20,12 +20,27 @@ class Result(NamedTuple):
     err: str
 
 
-def bug(identifier: str, status: str = "open", title: str = "a title") -> str:
-    """An entry's text that parses; a void one carries no severity or area, as real ones do."""
-    level = "" if status == "void" else "severity: low\narea: parser\n"
+def bug(
+    identifier: str,
+    status: str = "open",
+    *,
+    severity: str = "low",
+    tags: str = "",
+    body: str = "",
+) -> str:
+    """An entry's text that parses; a void one carries no severity or area, as real ones do.
+    `tags` is the inside of the list, written only when given."""
+    level = "" if status == "void" else f"severity: {severity}\narea: parser\n"
+    tagged = f"tags: [{tags}]\n" if tags else ""
     return (
-        f"---\nid: {identifier}\ntitle: {title}\nstatus: {status}\n{level}found: 2026-01-02\n---\n"
+        f"---\nid: {identifier}\ntitle: a title\nstatus: {status}\n{level}{tagged}"
+        f"found: 2026-01-02\n---\n{body}"
     )
+
+
+def git(*args: str) -> str:
+    """Run git in the working directory and return its output; a failure fails the test."""
+    return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
 
 
 def write(root: Path, relative: str, text: str) -> Path:

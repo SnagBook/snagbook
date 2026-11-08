@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import io
+import json
 import sys
 import unicodedata
 from collections.abc import Callable, Sequence
 from typing import Any, NoReturn, TextIO
 
-from snagbook import __version__, index
+from snagbook import __version__, check, index
 from snagbook.grammar import EntryError
 from snagbook.project import Ledger, Project, Refusal, Unfinished, load_project
 from snagbook.registers import REGISTERS
@@ -57,6 +59,20 @@ def _index(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
     return 0
 
 
+def _check(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
+    findings = check.run_checks(project, ledger, args.base)
+    if args.json:
+        listed = [dataclasses.asdict(finding) for finding in findings]
+        emit(json.dumps({"ok": not findings, "findings": listed}))
+    else:
+        for finding in findings:
+            line = "" if finding.line is None else f":{finding.line}"
+            emit(f"{finding.path}{line}: [{finding.rule}] {finding.message}")
+        summary = f"{len(findings)} finding(s)" if findings else "ok"
+        emit(f"{ledger.register.name} check: {summary}")
+    return 1 if findings else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="snagbook")
     parser.add_argument("--version", action="version", version=f"snagbook {__version__}")
@@ -65,6 +81,10 @@ def build_parser() -> argparse.ArgumentParser:
         commands = registers.add_parser(name).add_subparsers(dest="command", required=True)
         rebuild = commands.add_parser("index", help="rewrite the index body from the entry files")
         rebuild.set_defaults(handler=_index)
+        checker = commands.add_parser("check", help="report what is wrong; never writes")
+        checker.add_argument("--base", metavar="REF", help="also report entries removed since REF")
+        checker.add_argument("--json", action="store_true", help="print the findings as JSON")
+        checker.set_defaults(handler=_check)
     return parser
 
 
