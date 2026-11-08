@@ -61,6 +61,8 @@ def _index(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
 
 def _check(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
     findings = check.run_checks(project, ledger, args.base)
+    if not ledger.check_paths:
+        emit("snagbook: `dead-path` is off: `check_paths = false`", stream=sys.stderr)
     if args.json:
         listed = [dataclasses.asdict(finding) for finding in findings]
         emit(json.dumps({"ok": not findings, "findings": listed}))

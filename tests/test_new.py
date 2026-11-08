@@ -249,6 +249,25 @@ def test_a_failed_history_read_warns_and_counts_the_directory(
     assert "entries on other refs were not counted" in result.err
 
 
+def test_debt_new_scaffolds_fill_lines_extras_and_check_fires_until_filled(
+    repo: Path, run: Run
+) -> None:
+    write(repo, "snagbook.toml", '[debt]\nextra_keys = ["ticket"]\n')
+    required = ("--category", "c", "--area", "a", "--impact", "high", "--size", "M", "--gate", "g")
+    listed = ("--paths", "snagbook.toml", "--blocked-by", "BR-001")
+    assert run("debt", "new", "a debt", *required, *listed).out == "docs/debt/TD-001.md\n"
+    path = repo / "docs/debt/TD-001.md"
+    text = path.read_text(encoding="utf-8")
+    assert "impact: high\nsize: M\ngate: g\nblocked_by: [BR-001]\npaths: [snagbook.toml]\n" in text
+    assert "related:\nticket:\n---\n" in text
+    assert "- **Where:** FILL: …\n- **Why it costs:** FILL: …\n- **Done when:** FILL: …\n" in text
+    result = run("debt", "check")
+    assert result.out.count("[unfilled-body-line]") == 3
+    assert result.code == 1
+    path.write_text(text.replace("FILL: …", "filled"), encoding="utf-8")
+    assert run("debt", "check") == (0, "debt check: ok\n", "")
+
+
 def test_a_declared_extra_key_gets_a_bare_line(repo: Path, run: Run) -> None:
     write(repo, "snagbook.toml", '[bugs]\nextra_keys = ["ticket"]\n')
     assert new(run).code == 0

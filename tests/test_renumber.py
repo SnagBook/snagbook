@@ -12,7 +12,7 @@ from pathlib import Path
 
 import conftest
 import pytest
-from conftest import INDEX, Patch, Run, bug, commit, entry, git, refused, tree, write
+from conftest import INDEX, Patch, Run, bug, commit, debt, entry, git, refused, tree, write
 
 from snagbook import cli, index, project
 from snagbook import write as writer
@@ -142,6 +142,16 @@ def test_nothing_to_move_exits_0(repo: Path, run: Run, marked: bool) -> None:
     moved = "BR-001 has no entry file and nothing mentions it: nothing to move\n"
     assert run("bugs", "renumber", "BR-001") == (0, moved, "")
     assert tree(repo) == files
+
+
+def test_a_debt_move_sweeps_a_bug_entry_that_names_it(repo: Path, run: Run) -> None:
+    write(repo, "docs/debt/TD-001.md", debt("TD-001"))
+    related(repo, "BR-001", "TD-001")
+    assert run("debt", "index").code == 0
+    assert run("bugs", "index").code == 0
+    assert run("debt", "renumber", "TD-001").out == "TD-001 moved to TD-002\n"
+    assert "related: [TD-002]\n" in (repo / "docs/bugs/BR-001.md").read_text()
+    assert run("debt", "check").code == 0
 
 
 def test_a_re_run_after_success_writes_nothing(repo: Path, run: Run) -> None:

@@ -33,7 +33,7 @@ from snagbook.project import (
     remove_within,
     write_within,
 )
-from snagbook.registers import BUGS
+from snagbook.registers import BUGS, DEBT
 
 
 def config(root: Path, text: str) -> None:
@@ -82,18 +82,19 @@ def test_outside_git_is_refused(tmp_path: Path, monkeypatch: Patch) -> None:
 
 def test_defaults_without_a_config(repo: Path) -> None:
     found = load_project()
-    assert found.ledgers == {"bugs": DEFAULT}
+    debt = Ledger(DEBT, "docs/debt", "docs/tech-debt.md", (), True)
+    assert found.ledgers == {"bugs": DEFAULT, "debt": debt}
     assert found.allowed_tags is None
 
 
 def test_a_full_config_is_read(repo: Path) -> None:
     config(
         repo,
-        '[bugs]\ndirectory = "./bugs/"\nindex = "bug-reports.md"\nextra_keys = ["ticket"]\n'
+        '[debt]\ndirectory = "./debt/"\nindex = "tech-debt.md"\nextra_keys = ["ticket"]\n'
         'check_paths = false\n\n[tags]\nallowed = ["food", "evals-2"]\n',
     )
     found = load_project()
-    assert found.ledgers["bugs"] == Ledger(BUGS, "bugs", "bug-reports.md", ("ticket",), False)
+    assert found.ledgers["debt"] == Ledger(DEBT, "debt", "tech-debt.md", ("ticket",), False)
     assert found.allowed_tags == frozenset({"food", "evals-2"})
 
 
@@ -115,8 +116,9 @@ def test_an_empty_tags_table_allows_any_tag(repo: Path) -> None:
         ('[bugs]\nextra_keys = "ticket"\n', "`bugs.extra_keys` must be a list of strings"),
         ("[bugs]\nextra_keys = [1]\n", "`bugs.extra_keys` must be a list of strings"),
         ('[bugs]\nextra_keys = ["ticket", "severity"]\n', "names the core key `severity`"),
-        ('[bugs]\ncheck_paths = "yes"\n', "`bugs.check_paths` must be true or false"),
-        ("[bugs]\ncheck_paths = 0\n", "`bugs.check_paths` must be true or false"),
+        ('[debt]\ncheck_paths = "yes"\n', "`debt.check_paths` must be true or false"),
+        ("[debt]\ncheck_paths = 0\n", "`debt.check_paths` must be true or false"),
+        ("[bugs]\ncheck_paths = false\n", "unknown key `bugs.check_paths`"),
         ('[tags]\nallowed = "food"\n', "`tags.allowed` must be a list of strings"),
         (
             '[tags]\nallowed = ["food", "Food"]\n',

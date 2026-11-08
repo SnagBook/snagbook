@@ -1,10 +1,13 @@
 """`check`: every rule over one register. It reports every finding it can and never writes; a bad
 entry is one finding, not a stop. Which rules run is the register's and the project's data:
-`evidence-boundary` where the register names an evidence label, `tag-vocabulary` where the
-project names its tags. With `--base`, `entry-removed` reads every fork point with the base."""
+`evidence-boundary` where the register names an evidence label, `unfilled-body-line` where it
+names body labels, `dead-path` over a `paths` list unless the project turned it off, and
+`tag-vocabulary` where the project names its tags. With `--base`, `entry-removed` reads every
+fork point with the base."""
 
 from __future__ import annotations
 
+import os
 import re
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -13,8 +16,8 @@ from pathlib import PurePosixPath
 from snagbook import scan
 from snagbook.grammar import EntryError
 from snagbook.index import foreign_lines, index_text, render_body, split_index
-from snagbook.project import Ledger, Project, Refusal, entry_paths, git, read_entries
-from snagbook.registers import DIGITS, EVIDENCE_PLACEHOLDER, Entry
+from snagbook.project import Ledger, Project, Refusal, contained, entry_paths, git, read_entries
+from snagbook.registers import DIGITS, EVIDENCE_PLACEHOLDER, UNFILLED, Entry, Register
 
 ALL_RULES = (
     "unreadable-entry",
@@ -23,6 +26,8 @@ ALL_RULES = (
     "stale-index",
     "dangling-mention",
     "entry-removed",
+    "unfilled-body-line",
+    "dead-path",
     "tag-vocabulary",
 )
 _HISTORY = "fetch the whole history (`fetch-depth: 0` in CI) and pass a base this clone holds"
@@ -50,20 +55,46 @@ def _unreadable(path: str, error: EntryError) -> Finding:
     return Finding("unreadable-entry", path, line, where[2])
 
 
-def _filled(label: str) -> re.Pattern[str]:
+def _filled(label: str, placeholder: str) -> re.Pattern[str]:
     """The label, same-line blanks only, then anything but the template's placeholder: the
     scaffold writes the label with its placeholder, which must not satisfy the rule it is for."""
-    placeholder = re.escape(EVIDENCE_PLACEHOLDER)
-    return re.compile(rf"^{re.escape(label)}[^\S\n]*(?!{placeholder})\S", re.MULTILINE)
+    return re.compile(rf"^{re.escape(label)}[^\S\n]*(?!{re.escape(placeholder)})\S", re.MULTILINE)
+
+
+def _unfilled_lines(entry: Entry, register: Register) -> Iterator[Finding]:
+    missing = [
+        label for label in register.body_labels if not _filled(label, UNFILLED).search(entry.body)
+    ]
+    for label in missing:
+        yield Finding("unfilled-body-line", entry.path, None, f"needs a filled `{label}` line")
+    if not missing and UNFILLED in entry.body:
+        yield Finding("unfilled-body-line", entry.path, None, f"still holds `{UNFILLED}`")
+
+
+def _dead_paths(project: Project, entry: Entry) -> Iterator[Finding]:
+    """Each `paths` item that names nothing; one `contained` refuses names nothing it may reach."""
+    for item in entry.lists.get("paths", ()):
+        try:
+            if os.path.lexists(contained(project.root, item)):
+                continue
+            why = "does not exist"
+        except Refusal as error:
+            why = str(error)
+        yield Finding("dead-path", entry.path, None, f"`paths` names {item!r}: {why}")
 
 
 def _entry_rules(project: Project, ledger: Ledger, entry: Entry) -> Iterator[Finding]:
     register = ledger.register
     label = register.evidence_label
     high = entry.fields[register.level] == "high"
-    if label and high and not _filled(label).search(entry.body):
+    if label and high and not _filled(label, EVIDENCE_PLACEHOLDER).search(entry.body):
         message = f"`{register.level}` is high and needs a filled `{label}` line"
         yield Finding("evidence-boundary", entry.path, None, message)
+    live = entry.status in register.live
+    if live and register.body_labels:
+        yield from _unfilled_lines(entry, register)
+    if live and ledger.check_paths:
+        yield from _dead_paths(project, entry)
     if project.allowed_tags is None:
         return
     tags = entry.lists["tags"]

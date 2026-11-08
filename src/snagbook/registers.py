@@ -24,6 +24,8 @@ _FREE = (re.compile(r".+", re.DOTALL), "")
 
 EVIDENCE_LABEL = "**What this evidence does not establish:**"
 EVIDENCE_PLACEHOLDER = "the reading a later plan must not inherit"
+# What `new` leaves on a body line a person still has to fill.
+UNFILLED = "FILL:"
 
 
 def id_pattern(prefix: str) -> re.Pattern[str]:
@@ -38,7 +40,7 @@ def format_id(prefix: str, number: int) -> str:
 @dataclass(frozen=True)
 class Section:
     """One index section. `columns` is (heading, key) per column, `id` rendering as the link;
-    `order` names the keys rows sort by before the id."""
+    `order` names the keys rows sort by before the id, each ranked by its vocabulary."""
 
     heading: str
     statuses: tuple[str, ...]
@@ -233,4 +235,84 @@ BUGS = Register(
     evidence_label=EVIDENCE_LABEL,
 )
 
-REGISTERS: dict[str, Register] = {"bugs": BUGS}
+_DEBT_TEMPLATE = f"""---
+id: {{identifier}}
+{{title}}
+status: open
+{{category}}
+{{area}}
+{{tags}}
+{{impact}}
+{{size}}
+{{gate}}
+{{blocked_by}}
+{{paths}}
+found: {{today}}
+{{source}}
+closed_in:
+{{related}}
+---
+
+- **Where:** {UNFILLED} …
+- **Why it costs:** {UNFILLED} …
+- **Done when:** {UNFILLED} …
+"""
+_CLOSED_DEBT = (("ID", "id"), ("Title", "title"), ("Closed in", "closed_in"))
+
+DEBT = Register(
+    name="debt",
+    prefix="TD",
+    title="Tech debt",
+    directory="docs/debt",
+    index="docs/tech-debt.md",
+    keys=(
+        "id",
+        "title",
+        "status",
+        "category",
+        "area",
+        "tags",
+        "impact",
+        "size",
+        "gate",
+        "blocked_by",
+        "paths",
+        "found",
+        "source",
+        "closed_in",
+        "related",
+    ),
+    required=("id", "title", "status", "found"),
+    required_unless_void=("category", "area", "impact", "size", "gate"),
+    statuses=("open", "done", "dropped", "void"),
+    live=("open",),
+    void="void",
+    level="impact",
+    vocabularies={"impact": ("high", "medium", "low"), "size": ("XS", "S", "M", "L", "XL")},
+    dates=("found",),
+    lists=("tags", "blocked_by", "paths", "related"),
+    sections=(
+        Section(
+            "Open",
+            ("open",),
+            (
+                ("ID", "id"),
+                ("Impact", "impact"),
+                ("Size", "size"),
+                ("Gate", "gate"),
+                ("Area", "area"),
+                ("Title", "title"),
+            ),
+            order=("impact", "size"),
+        ),
+        Section("Done", ("done",), _CLOSED_DEBT),
+        Section("Dropped", ("dropped",), _CLOSED_DEBT),
+        Section("Void identifiers", ("void",), (("ID", "id"), ("Why", "title"))),
+    ),
+    template=_DEBT_TEMPLATE,
+    # As `new` writes them, the leading bullet included.
+    body_labels=("- **Where:**", "- **Why it costs:**", "- **Done when:**"),
+    evidence_label=None,
+)
+
+REGISTERS: dict[str, Register] = {"bugs": BUGS, "debt": DEBT}

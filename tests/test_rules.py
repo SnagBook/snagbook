@@ -9,15 +9,15 @@ import dataclasses
 import json
 from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import pytest
-from conftest import INDEX, Run, bug, commit, entry, git, write
+from conftest import DEBT_BODY, INDEX, Run, bug, commit, debt, entry, git, write
 
 from snagbook.check import ALL_RULES, Finding, run_checks
 from snagbook.index import regenerate
 from snagbook.project import Project, load_project
-from snagbook.registers import EVIDENCE_LABEL, EVIDENCE_PLACEHOLDER
+from snagbook.registers import EVIDENCE_LABEL, EVIDENCE_PLACEHOLDER, REGISTERS
 
 ALLOWED = '[tags]\nallowed = ["parser", "ui"]\n'
 FIRES, CLEAN = True, False
@@ -30,6 +30,8 @@ SOURCES = {
     "dangling-mention": "a real ledger",
     "entry-removed": "a review",
     "tag-vocabulary": "stated exception",
+    "unfilled-body-line": "a real ledger",
+    "dead-path": "a real ledger",
 }
 
 
@@ -49,27 +51,29 @@ class Row(NamedTuple):
     header: str = ""
     trailer: str = ""
     then: Callable[[Path], tuple[str, ...]] | None = None
+    register: str = "bugs"
 
 
 LEDGER = Row("unreadable-entry", CLEAN, "a-ledger")
 
 
-def current(root: Path) -> None:
+def current(root: Path, register: str = "bugs") -> None:
     """Regenerate the index from the entry files as they stand."""
     project = load_project(root)
-    regenerate(project, project.ledgers["bugs"])
+    regenerate(project, project.ledgers[register])
 
 
 def lay(root: Path, row: Row = LEDGER) -> tuple[str, ...]:
     """Lay `row` out under `root`; the arguments `check` needs beyond `--json`."""
     if row.config:
         write(root, "snagbook.toml", row.config)
+    directory = REGISTERS[row.register].directory
     for text in row.entries:
-        write(root, f"docs/bugs/{text.split(chr(10))[1].removeprefix('id: ')}.md", text)
+        write(root, f"{directory}/{text.split(chr(10))[1].removeprefix('id: ')}.md", text)
     for path, text in row.files:
         write(root, path, text)
     if row.indexed:
-        current(root)
+        current(root, row.register)
     index = root / INDEX
     if row.header:
         written = index.read_text(encoding="utf-8")
@@ -79,8 +83,8 @@ def lay(root: Path, row: Row = LEDGER) -> tuple[str, ...]:
     return row.then(root) if row.then else ()
 
 
-def checked(run: Run, *argv: str) -> tuple[int, list[str]]:
-    result = run("bugs", "check", "--json", *argv)
+def checked(run: Run, *argv: str, register: str = "bugs") -> tuple[int, list[str]]:
+    result = run(register, "check", "--json", *argv)
     return result.code, [finding["rule"] for finding in json.loads(result.out)["findings"]]
 
 
@@ -126,6 +130,17 @@ NO_ENTRY_ROW = Row("foreign-index-content", FIRES, "a-row-with-no-entry", traile
 CHANGED = Row("stale-index", FIRES, "changed-after-the-index", then=changed_after_the_index)
 BOTH = (bug("BR-001"), bug("BR-002"))
 BODY = (bug("BR-001", body="\nSame cause as BR-009.\n"),)
+NO_DEAD = "[debt]\ncheck_paths = false\n"
+
+
+def unfilled(old: str, new: str) -> tuple[str, ...]:
+    return (debt("TD-001", body=DEBT_BODY.replace(old, new)),)
+
+
+def debt_row(rule: str, fires: bool, name: str, *entries: str, **rest: Any) -> Row:
+    return Row(rule, fires, name, entries, register="debt", **rest)
+
+
 ROWS = (
     LEDGER,
     Row("unreadable-entry", FIRES, "merge-markers", (MARKERS,), indexed=False),
@@ -152,6 +167,24 @@ ROWS = (
     Row("tag-vocabulary", CLEAN, "untagged-fixed-entry", (bug("BR-001", "fixed"),), config=ALLOWED),
     Row("tag-vocabulary", CLEAN, "tagged-open-entry", (bug("BR-001", tags="ui"),), config=ALLOWED),
     Row("tag-vocabulary", CLEAN, "no-vocabulary", (bug("BR-001", tags="food"), bug("BR-002"))),
+    debt_row("unfilled-body-line", FIRES, "label-missing", *unfilled("- **Where:** a\n", "")),
+    debt_row("unfilled-body-line", FIRES, "label-empty", *unfilled(" b\n", "\n")),
+    debt_row("unfilled-body-line", FIRES, "fill-placeholder", *unfilled(" c\n", " FILL: c\n")),
+    debt_row("unfilled-body-line", FIRES, "fill-after-a-word", *unfilled(" c\n", " c FILL: d\n")),
+    debt_row("unfilled-body-line", CLEAN, "done-entry", debt("TD-001", "done", body="")),
+    debt_row("unfilled-body-line", CLEAN, "filled", debt("TD-001")),
+    debt_row("dead-path", FIRES, "missing-file", debt("TD-001", paths="src/gone.py")),
+    debt_row("dead-path", FIRES, "missing-directory", debt("TD-001", paths="src/gone")),
+    debt_row("dead-path", FIRES, "outside-the-root", debt("TD-001", paths="../elsewhere.md")),
+    debt_row("dead-path", CLEAN, "done-entry", debt("TD-001", "done", paths="src/gone.py")),
+    debt_row(
+        "dead-path",
+        CLEAN,
+        "exists",
+        debt("TD-001", paths="src/b.py, src"),
+        files=(("src/b.py", ""),),
+    ),
+    debt_row("dead-path", CLEAN, "switched-off", debt("TD-001", paths="gone"), config=NO_DEAD),
 )
 
 
@@ -177,13 +210,21 @@ def test_a_finding_refuses_a_rule_outside_the_list() -> None:
 
 @pytest.mark.parametrize("row", ROWS, ids=lambda row: f"{row.rule}-{row.name}")
 def test_a_row(repo: Path, run: Run, row: Row) -> None:
-    code, rules = checked(run, *lay(repo, row))
+    code, rules = checked(run, *lay(repo, row), register=row.register)
     if row.fires:
         assert row.rule in rules
         assert code == 1
     else:
         assert row.rule not in rules
         assert (code, rules) == (0, [])
+
+
+def test_check_paths_false_says_on_every_run_that_dead_path_is_off(repo: Path, run: Run) -> None:
+    write(repo, "snagbook.toml", NO_DEAD)
+    notice = "snagbook: `dead-path` is off: `check_paths = false`\n"
+    assert run("debt", "check") == (0, "debt check: ok\n", notice)
+    assert run("debt", "check", "--json") == (0, '{"ok": true, "findings": []}\n', notice)
+    assert "dead-path" not in run("bugs", "check").err
 
 
 def test_the_human_format_and_the_summary(repo: Path, run: Run) -> None:

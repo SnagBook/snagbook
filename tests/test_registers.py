@@ -11,6 +11,7 @@ from snagbook.grammar import EntryError, field_line, list_line
 from snagbook.registers import (
     ANY_ID,
     BUGS,
+    DEBT,
     REGISTERS,
     Entry,
     format_id,
@@ -199,7 +200,7 @@ def test_identifiers() -> None:
 
 
 def test_the_bug_register_is_the_spec_table() -> None:
-    assert REGISTERS == {"bugs": BUGS}
+    assert REGISTERS == {"bugs": BUGS, "debt": DEBT}
     assert (BUGS.prefix, BUGS.directory, BUGS.index) == ("BR", "docs/bugs", "docs/bug-reports.md")
     assert " ".join(BUGS.keys) == "id title status severity area tags found source fixed_in related"
     assert BUGS.required == ("id", "title", "status", "found")
@@ -236,3 +237,40 @@ def test_the_template_parses_once_filled() -> None:
     )
     assert entry.lists == {"tags": ("food",), "related": ("TD-002",)}
     assert f"{BUGS.evidence_label} " in entry.body
+
+
+def test_the_debt_register_is_the_spec_table() -> None:
+    assert (DEBT.prefix, DEBT.directory, DEBT.index) == ("TD", "docs/debt", "docs/tech-debt.md")
+    assert " ".join(DEBT.keys) == (
+        "id title status category area tags impact size gate blocked_by paths found source "
+        "closed_in related"
+    )
+    assert DEBT.required_unless_void == ("category", "area", "impact", "size", "gate")
+    assert (DEBT.statuses, DEBT.live) == (("open", "done", "dropped", "void"), ("open",))
+    assert DEBT.vocabularies["size"] == ("XS", "S", "M", "L", "XL")
+
+
+DEBT_HEAD = (
+    "---\nid: TD-001\ntitle: t\nstatus: open\ncategory: c\narea: a\nimpact: low\nsize: S\n"
+    "gate: g\nfound: 2026-01-02\n"
+)
+
+
+def parse_debt(size_and_more: str) -> Entry:
+    text = DEBT_HEAD.replace("size: S", size_and_more) + "---\n"
+    return parse_entry(text, "docs/debt/TD-001.md", DEBT)
+
+
+def test_debt_lists_read_paths_and_name_either_register() -> None:
+    lists = parse_debt("size: S\npaths: [a/b, c]\nblocked_by: []\nrelated: [BR-001]").lists
+    assert (lists["paths"], lists["blocked_by"]) == (("a/b", "c"), ())
+    assert lists["related"] == ("BR-001",)
+    assert parse_debt("size: S\nblocked_by: [TD-002, BR-003]").lists["blocked_by"] == (
+        "TD-002",
+        "BR-003",
+    )
+
+
+def test_a_debt_size_outside_the_vocabulary_is_refused() -> None:
+    with pytest.raises(EntryError, match="`size` must be one of XS, S, M, L, XL, got 'XXL'"):
+        parse_debt("size: XXL")

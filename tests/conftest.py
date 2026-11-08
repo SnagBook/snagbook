@@ -53,6 +53,26 @@ def bug(
     )
 
 
+DEBT_BODY = "\n- **Where:** a\n- **Why it costs:** b\n- **Done when:** c\n"
+
+
+def debt(
+    identifier: str,
+    status: str = "open",
+    *,
+    impact: str = "low",
+    body: str = DEBT_BODY,
+    **lists: str,
+) -> str:
+    """A debt entry's text that parses, its body filled; each keyword is a list's inside."""
+    level = (
+        "" if status == "void" else f"category: c\narea: a\nimpact: {impact}\nsize: S\ngate: g\n"
+    )
+    listed = "".join(f"{key}: [{items}]\n" for key, items in lists.items())
+    head = f"id: {identifier}\ntitle: a debt\nstatus: {status}\n{level}{listed}"
+    return f"---\n{head}found: 2026-01-02\n---\n{body}"
+
+
 def refused(result: Result, said: str) -> Result:
     """`result` is a refusal saying `said`, nothing on stdout."""
     assert (result.code, result.out) == (2, "")
