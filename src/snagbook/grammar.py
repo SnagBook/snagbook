@@ -12,10 +12,7 @@ import re
 import unicodedata
 from datetime import date
 
-# A line break on the file's own endings. A CR breaks alone only where no LF follows: read as `\r`
-# then `\n`, `---` CRLF `---` CRLF would close a block it never opened.
-_BREAK = r"(?:\r\n|\r(?!\n)|\n)"
-_FRONTMATTER = re.compile(rf"\A---{_BREAK}(.*?){_BREAK}---{_BREAK}{_BREAK}?(.*)\Z", re.DOTALL)
+_FRONTMATTER = re.compile(r"\A---\n(.*?)\n---\n\n?(.*)\Z", re.DOTALL)
 _KEY_VALUE = re.compile(r"\A([a-z_]+):[ \t]*(.*)\Z")
 _ISO_DATE = re.compile(r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 # YAML's whole indicator set as a leading character, `: ` or ` #` inside, or a trailing `:`: a bare
@@ -28,12 +25,14 @@ class EntryError(Exception):
 
 
 def split(text: str, where: str) -> tuple[list[tuple[int, str, str]], str]:
-    """Each frontmatter line as (line number, key, raw value), and the body after the block."""
-    match = _FRONTMATTER.match(text)
+    """Each frontmatter line as (line number, key, raw value), and the body after the block. Only
+    LF ends a line, once CRLF and CR are translated: any other separator stays in its value, where
+    the refusal of control characters sees it."""
+    match = _FRONTMATTER.match(text.replace("\r\n", "\n").replace("\r", "\n"))
     if match is None:
         raise EntryError(f"{where}: no `---` frontmatter block at the top of the file")
     lines: list[tuple[int, str, str]] = []
-    for number, line in enumerate(match.group(1).splitlines(), start=2):
+    for number, line in enumerate(match.group(1).split("\n"), start=2):
         if not line.strip():
             continue
         if line[:1] in (" ", "\t"):
@@ -48,8 +47,13 @@ def split(text: str, where: str) -> tuple[list[tuple[int, str, str]], str]:
     return lines, match.group(2)
 
 
+def holds_control(value: str) -> bool:
+    """Whether `value` holds a control or format character, or a Unicode line separator."""
+    return any(unicodedata.category(character) in ("Cc", "Cf", "Zl", "Zp") for character in value)
+
+
 def _refuse_controls(value: str, key: str, where: str) -> str:
-    if any(unicodedata.category(character) in ("Cc", "Cf") for character in value):
+    if holds_control(value):
         raise EntryError(f"{where}: `{key}` holds a control or format character")
     return value
 

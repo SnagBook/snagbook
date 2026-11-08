@@ -91,28 +91,29 @@ class Entry:
 
 def _scalars(raw: dict[str, tuple[str, str]], register: Register, path: str) -> dict[str, str]:
     """Every scalar key's value, "" when absent, once each holds what its key allows."""
-    for key in register.required:
-        if not raw.get(key, ("", ""))[1].strip():
-            raise EntryError(f"{path}: missing required frontmatter key `{key}`")
     values = {
         key: unquote(raw[key][1], key, raw[key][0]) if key in raw else ""
         for key in register.keys
         if key not in register.lists
     }
+    for key in register.required:
+        if not values[key]:
+            raise EntryError(f"{path}: missing required frontmatter key `{key}`")
     identifier = values["id"]
     if not id_pattern(register.prefix).fullmatch(identifier):
         raise EntryError(f"{path}: `id` must look like {register.prefix}-nnn, got {identifier!r}")
     if PurePosixPath(path).name != f"{identifier}.md":
         raise EntryError(f"{path}: `id` is {identifier!r}, which is not the file's name")
     for key, allowed in {"status": register.statuses, **register.vocabularies}.items():
-        if values[key] and values[key] not in allowed:
+        # A bare empty key holds no value; a quoted empty one holds a value outside the set.
+        if raw.get(key, ("", ""))[1] and values[key] not in allowed:
             got = values[key]
             raise EntryError(f"{path}: `{key}` must be one of {', '.join(allowed)}, got {got!r}")
     if values["status"] != register.void:
         for key in register.required_unless_void:
             if not values[key]:
                 raise EntryError(f"{path}: missing required frontmatter key `{key}`")
-    # Every date is required, so a quoted empty one is held to the shape too.
+    # Every date is required, so each has its line in `raw`.
     for key in register.dates:
         iso_date(values[key], key, raw[key][0])
     return values

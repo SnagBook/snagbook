@@ -187,6 +187,29 @@ def test_foreign_lines_judges_rows_by_entry_files_not_shape() -> None:
     assert foreign_lines("| [TD-001](x/TD-001.md) |", DEFAULT, {"TD-001"}) != []
 
 
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("status: open", 'status: ""'),
+        ("title: a title", 'title: ""'),
+        ("title: a title\nstatus: open", "title: looks harmless\fstatus: fixed"),
+    ],
+    ids=["quoted-empty-status", "quoted-empty-title", "form-feed-hides-a-key"],
+)
+def test_an_entry_the_index_would_lose_stops_index_and_fails_check(
+    repo: Path, run: Run, old: str, new: str
+) -> None:
+    write(repo, "docs/bugs/BR-001.md", bug("BR-001").replace(old, new))
+    result = run("bugs", "index")
+    assert result.code == 2
+    assert result.err.startswith("snagbook: docs/bugs/BR-001.md")
+    assert not (repo / INDEX).exists()
+    result = run("bugs", "check")
+    assert result.code == 1
+    assert "docs/bugs/BR-001.md" in result.out
+    assert "[unreadable-entry]" in result.out
+
+
 def test_a_conflict_spanning_header_and_body_is_refused(repo: Path, run: Run) -> None:
     text = (
         "<<<<<<< HEAD\n# Bug reports\n\nOurs.\n\n"

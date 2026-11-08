@@ -112,14 +112,7 @@ def test_an_empty_list_is_empty() -> None:
 @pytest.mark.parametrize("newline", ["\r\n", "\r"])
 def test_crlf_and_cr_entries_read_as_lf_ones(newline: str) -> None:
     lf = parse_entry(text(BASE), PATH, BUGS)
-    other = parse_entry(text(BASE).replace("\n", newline), PATH, BUGS)
-    assert other.fields == lf.fields
-    assert (other.id, other.title, other.status, other.body) == (
-        "BR-001",
-        "a title",
-        "open",
-        f"Body.{newline}",
-    )
+    assert parse_entry(text(BASE).replace("\n", newline), PATH, BUGS) == lf
 
 
 # Refusals: each names the file and the key.
@@ -143,6 +136,9 @@ def test_crlf_and_cr_entries_read_as_lf_ones(newline: str) -> None:
         ({**BASE, "title": "a\u202eb"}, "title"),
         ({**BASE, "found": "2026-02-30"}, "found"),
         ({**BASE, "found": '""'}, "found"),
+        ({**BASE, "status": '""'}, "status"),
+        ({**BASE, "title": '""'}, "title"),
+        ({**BASE, "severity": '""', "status": "void"}, "severity"),
         ({key: value for key, value in BASE.items() if key != "found"}, "found"),
         ({key: value for key, value in BASE.items() if key != "title"}, "title"),
         ({key: value for key, value in BASE.items() if key != "severity"}, "severity"),
@@ -153,6 +149,11 @@ def test_a_broken_entry_is_refused_naming_the_key(fields: dict[str, str], key: s
     with pytest.raises(EntryError, match=f"`{key}`") as raised:
         parse(fields)
     assert str(raised.value).startswith(PATH)
+
+
+def test_a_bare_empty_key_stays_accepted_where_it_is_not_required() -> None:
+    entry = parse({**BASE, "status": "void", "severity": "", "area": ""})
+    assert (entry.fields["severity"], entry.fields["area"]) == ("", "")
 
 
 def test_a_duplicate_key_is_refused_naming_it() -> None:

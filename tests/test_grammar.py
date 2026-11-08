@@ -89,6 +89,28 @@ def test_a_crlf_fence_is_not_read_as_two_breaks() -> None:
         split("---\r\n---\r\nbody\r\n", "e.md")
 
 
+SEPARATORS = {
+    "FF": "\f",
+    "VT": "\v",
+    "FS": "\x1c",
+    "GS": "\x1d",
+    "RS": "\x1e",
+    "NEL": "\x85",
+    "LS": "\u2028",
+    "PS": "\u2029",
+}
+
+
+@pytest.mark.parametrize("separator", SEPARATORS.values(), ids=SEPARATORS.keys())
+def test_only_lf_ends_a_line_and_any_other_separator_is_refused_in_the_value(
+    separator: str,
+) -> None:
+    lines, _ = split(f"---\ntitle: a{separator}status: fixed\n---\n", "e.md")
+    assert lines == [(2, "title", f"a{separator}status: fixed")]
+    with pytest.raises(EntryError, match="`title` holds a control or format character"):
+        unquote(lines[0][2], "title", "e.md")
+
+
 def test_blank_frontmatter_lines_are_skipped_and_the_value_keeps_its_text() -> None:
     lines, _ = split("---\nid:   BR-001  \n\nfixed_in:\n---\n", "e.md")
     assert lines == [(2, "id", "BR-001  "), (4, "fixed_in", "")]

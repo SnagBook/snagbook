@@ -9,12 +9,11 @@ from __future__ import annotations
 import os
 import re
 import string
-import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
 
-from snagbook.grammar import field_line, list_line
+from snagbook.grammar import field_line, holds_control, list_line
 from snagbook.index import index_text, refuse_destruction, regenerate
 from snagbook.project import (
     GitTimeout,
@@ -122,8 +121,7 @@ def _named(ledger: Ledger, number: int) -> tuple[str, str]:
 
 
 def _one_line(value: str, name: str) -> None:
-    # A line separator splits a frontmatter line as a newline does.
-    if any(unicodedata.category(char) in ("Cc", "Cf", "Zl", "Zp") for char in value):
+    if holds_control(value):
         raise Refusal(f"{name} must be one line with no control characters")
 
 
