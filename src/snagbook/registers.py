@@ -97,7 +97,7 @@ def _scalars(raw: dict[str, tuple[str, str]], register: Register, path: str) -> 
         if key not in register.lists
     }
     for key in register.required:
-        if not values[key]:
+        if not values[key].strip():
             raise EntryError(f"{path}: missing required frontmatter key `{key}`")
     identifier = values["id"]
     if not id_pattern(register.prefix).fullmatch(identifier):
@@ -111,7 +111,7 @@ def _scalars(raw: dict[str, tuple[str, str]], register: Register, path: str) -> 
             raise EntryError(f"{path}: `{key}` must be one of {', '.join(allowed)}, got {got!r}")
     if values["status"] != register.void:
         for key in register.required_unless_void:
-            if not values[key]:
+            if not values[key].strip():
                 raise EntryError(f"{path}: missing required frontmatter key `{key}`")
     # Every date is required, so each has its line in `raw`.
     for key in register.dates:

@@ -10,11 +10,13 @@ import os
 import re
 import shutil
 from pathlib import Path
+from types import ModuleType
 
 import conftest
 import pytest
 from conftest import DEFAULT, HEADER, INDEX, Patch, Run, bug, commit, entry, git, refused, write
 
+from snagbook import check as check_module
 from snagbook import index as index_module
 from snagbook.index import (
     foreign_lines,
@@ -162,8 +164,16 @@ def test_foreign_lines_judges_rows_by_entry_files_not_shape() -> None:
         ("status: open", 'status: ""'),
         ("title: a title", 'title: ""'),
         ("title: a title\nstatus: open", "title: looks harmless\fstatus: fixed"),
+        ("title: a title", 'title: " "'),
+        ("area: parser", 'area: " "'),
     ],
-    ids=["quoted-empty-status", "quoted-empty-title", "form-feed-hides-a-key"],
+    ids=[
+        "quoted-empty-status",
+        "quoted-empty-title",
+        "form-feed-hides-a-key",
+        "blank-title",
+        "blank-area",
+    ],
 )
 def test_an_entry_the_index_would_lose_stops_index_and_fails_check(
     repo: Path, run: Run, old: str, new: str
@@ -177,23 +187,27 @@ def test_an_entry_the_index_would_lose_stops_index_and_fails_check(
     assert "[unreadable-entry]" in result.out
 
 
+@pytest.mark.parametrize("target", [(index_module, "index", 0), (check_module, "check", 1)])
 def test_a_row_another_run_adds_during_the_listing_is_not_foreign(
-    repo: Path, run: Run, monkeypatch: Patch
+    repo: Path, run: Run, monkeypatch: Patch, target: tuple[ModuleType, str, int]
 ) -> None:
+    module, command, code = target
     entry(repo, "BR-001")
     run("bugs", "index")
 
     def racing(project: Project, ledger: Ledger) -> list[str]:
         """The listing as it stood; only then does a parallel run file BR-002 and add its row."""
-        monkeypatch.setattr(index_module, "entry_paths", entry_paths)
+        monkeypatch.setattr(module, "entry_paths", entry_paths)
         listed = entry_paths(project, ledger)
         entry(repo, "BR-002")
         row = "| [BR-002](bugs/BR-002.md) | low | parser | a title | 2026-01-02 |\n"
         write(repo, INDEX, read(repo).decode().replace("\n## Partially", f"{row}\n## Partially", 1))
         return listed
 
-    monkeypatch.setattr(index_module, "entry_paths", racing)
-    assert run("bugs", "index").code == 0
+    monkeypatch.setattr(module, "entry_paths", racing)
+    result = run("bugs", command)
+    assert result.code == code
+    assert "foreign-index-content" not in result.out
 
 
 def test_a_conflict_spanning_header_and_body_is_refused(repo: Path, run: Run) -> None:

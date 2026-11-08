@@ -77,9 +77,8 @@ def _entry_rules(project: Project, ledger: Ledger, entry: Entry) -> Iterator[Fin
 
 
 def _index_rules(
-    project: Project, ledger: Ledger, entries: list[Entry], present: set[str], unreadable: bool
+    text: str, ledger: Ledger, entries: list[Entry], present: set[str], unreadable: bool
 ) -> list[Finding]:
-    text = index_text(project, ledger)
     header, body = split_index(text)
     foreign = set(foreign_lines(body, ledger, present))
     found = [
@@ -140,6 +139,9 @@ def fork_entries(project: Project, ledger: Ledger, base: str) -> frozenset[str]:
 
 
 def run_checks(project: Project, ledger: Ledger, base: str | None) -> list[Finding]:
+    # The index first: a file is written before its row, so a row a parallel run adds has a file
+    # by the time of the listing, and is never taken for a row with no entry.
+    text = index_text(project, ledger)
     paths = entry_paths(project, ledger)
     present = {PurePosixPath(path).stem for path in paths}
     entries, errors = read_entries(project, ledger)
@@ -149,7 +151,7 @@ def run_checks(project: Project, ledger: Ledger, base: str | None) -> list[Findi
     findings = [_unreadable(path, error) for path, error in zip(failed, errors, strict=True)]
     for entry in entries:
         findings.extend(_entry_rules(project, ledger, entry))
-    findings.extend(_index_rules(project, ledger, entries, present, bool(errors)))
+    findings.extend(_index_rules(text, ledger, entries, present, bool(errors)))
     skip = scan.marked(project) | {ledger.index}
     for identifier, places in scan.mentions(project, ledger.register, skip=skip).items():
         if identifier not in present:
