@@ -12,17 +12,15 @@ from pathlib import Path
 from typing import NamedTuple
 
 import pytest
-from conftest import Result, bug, git, write
+from conftest import INDEX, Run, bug, entry, git, write
 
 from snagbook.check import ALL_RULES, Finding, run_checks
 from snagbook.index import regenerate
 from snagbook.project import Project, load_project
 from snagbook.registers import EVIDENCE_LABEL, EVIDENCE_PLACEHOLDER
 
-Run = Callable[..., Result]
 # A builder lays out a repository and returns the arguments `check` needs beyond `--json`.
 Builder = Callable[[Path], tuple[str, ...]]
-INDEX = "docs/bug-reports.md"
 ALLOWED = '[tags]\nallowed = ["parser", "ui"]\n'
 
 
@@ -30,10 +28,6 @@ class Case(NamedTuple):
     fires: tuple[Builder, ...]
     clean: tuple[Builder, ...]
     source: str
-
-
-def entry(root: Path, identifier: str, status: str = "open", **fields: str) -> None:
-    write(root, f"docs/bugs/{identifier}.md", bug(identifier, status, **fields))
 
 
 def current(root: Path) -> None:

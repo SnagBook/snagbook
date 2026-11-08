@@ -7,17 +7,14 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import Result, bug, git, write
+from conftest import Run, bug, git, write
 
 from snagbook.project import Refusal, load_project
 from snagbook.registers import BUGS
 from snagbook.scan import FIXTURE_MARKER, files_naming, marked, mentions
-
-Run = Callable[..., Result]
 
 
 def found(root: Path, skip: frozenset[str] = frozenset()) -> dict[str, list[tuple[str, int]]]:

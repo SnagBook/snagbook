@@ -7,17 +7,22 @@ import os
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 import pytest
 
 from snagbook import cli
+
+INDEX = "docs/bug-reports.md"
 
 
 class Result(NamedTuple):
     code: int
     out: str
     err: str
+
+
+Run = Callable[..., Result]
 
 
 def bug(
@@ -43,12 +48,28 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], capture_output=True, text=True, check=True).stdout
 
 
+def commit(message: str = "work", date: str | None = None) -> None:
+    """Commit everything, even nothing; `date` pins both dates, so merge-base's order is known."""
+    git("add", "-A")
+    env = {**os.environ}
+    if date:
+        env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = f"{date}T00:00:00 +0000"
+    subprocess.run(["git", "commit", "-qm", message, "--allow-empty"], env=env, check=True)
+
+
 def write(root: Path, relative: str, text: str) -> Path:
     """Write `text` at `relative` under `root`, LF exactly, creating its directories."""
     path = root / relative
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(text.encode("utf-8"))
     return path
+
+
+def entry(
+    root: Path, identifier: str, status: str = "open", directory: str = "docs/bugs", **fields: Any
+) -> None:
+    """An entry `bug()` writes, in `directory`."""
+    write(root, f"{directory}/{identifier}.md", bug(identifier, status, **fields))
 
 
 @pytest.fixture

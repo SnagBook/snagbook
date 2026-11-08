@@ -5,18 +5,15 @@ from __future__ import annotations
 
 import io
 import sys
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import Result
+from conftest import Result, Run
 
 from snagbook import __version__, cli, index
 from snagbook.cli import emit
 from snagbook.project import Unfinished
-
-Run = Callable[..., Result]
 
 
 @pytest.mark.parametrize(

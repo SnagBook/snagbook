@@ -9,26 +9,10 @@ import json
 import os
 import shutil
 import subprocess
-from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import Result, bug, git, write
-
-Run = Callable[..., Result]
-
-
-def entry(root: Path, identifier: str, directory: str = "docs/bugs") -> None:
-    write(root, f"{directory}/{identifier}.md", bug(identifier))
-
-
-def commit(message: str, date: str | None = None) -> None:
-    """Commit everything; `date` pins both dates, so merge-base's order is known."""
-    git("add", "-A")
-    env = {**os.environ}
-    if date:
-        env["GIT_AUTHOR_DATE"] = env["GIT_COMMITTER_DATE"] = f"{date}T00:00:00 +0000"
-    subprocess.run(["git", "commit", "-qm", message, "--allow-empty"], env=env, check=True)
+from conftest import Result, Run, commit, entry, git, write
 
 
 def removed(run: Run, base: str = "main") -> tuple[int, list[str]]:
@@ -109,7 +93,7 @@ def test_a_rename_in_case_alone_fires_by_exact_listing(repo: Path, run: Run) -> 
 
 def test_a_subproject_names_its_entries_from_its_own_root(repo: Path, run: Run) -> None:
     write(repo, "sub/snagbook.toml", "")
-    entry(repo, "BR-001", "sub/docs/bugs")
+    entry(repo, "BR-001", directory="sub/docs/bugs")
     entry(repo, "BR-001")
     commit("two projects")
     git("switch", "-qc", "topic")
@@ -123,7 +107,7 @@ def test_a_directory_spelled_otherwise_still_finds_the_deletion(
     repo: Path, run: Run, spelling: str
 ) -> None:
     write(repo, "snagbook.toml", f'[bugs]\ndirectory = "{spelling}"\n')
-    entry(repo, "BR-001", "bugs")
+    entry(repo, "BR-001", directory="bugs")
     commit("entry")
     git("switch", "-qc", "topic")
     (repo / "bugs/BR-001.md").unlink()
@@ -134,8 +118,8 @@ def test_a_directory_spelled_otherwise_still_finds_the_deletion(
 def test_a_directory_spelled_as_pathspec_magic_is_read_literally(repo: Path, run: Run) -> None:
     # Read as magic, `:(top)bugs` would list the repository top's `bugs`, not this project's.
     write(repo, "sub/snagbook.toml", '[bugs]\ndirectory = ":(top)bugs"\n')
-    entry(repo, "BR-001", "bugs")
-    entry(repo, "BR-003", "sub/:(top)bugs")
+    entry(repo, "BR-001", directory="bugs")
+    entry(repo, "BR-003", directory="sub/:(top)bugs")
     commit("two ledgers")
     git("switch", "-qc", "topic")
     (repo / "sub/:(top)bugs/BR-003.md").unlink()

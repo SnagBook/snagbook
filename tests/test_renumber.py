@@ -12,28 +12,16 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from conftest import Result, bug, git, write
+from conftest import INDEX, Run, bug, commit, entry, git, write
 
 from snagbook import cli, index, project
 from snagbook import write as writer
 from snagbook.project import Refusal, load_entries, load_project
 
-Run = Callable[..., Result]
-INDEX = "docs/bug-reports.md"
-
-
-def entry(root: Path, identifier: str, status: str = "open", *, body: str = "") -> None:
-    write(root, f"docs/bugs/{identifier}.md", bug(identifier, status, body=body))
-
 
 def related(root: Path, identifier: str, *named: str) -> None:
     text = bug(identifier).replace("found:", f"related: [{', '.join(named)}]\nfound:")
     write(root, f"docs/bugs/{identifier}.md", text)
-
-
-def commit(message: str = "work") -> None:
-    git("add", "-A")
-    git("commit", "-qm", message, "--allow-empty")
 
 
 def tree(root: Path) -> dict[str, bytes]:
