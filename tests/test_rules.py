@@ -193,6 +193,25 @@ def no_vocabulary(root: Path) -> tuple[str, ...]:
     return ()
 
 
+def deleted_on_a_branch(root: Path) -> tuple[str, ...]:
+    ledger(root)
+    git("add", "-A")
+    git("commit", "-qm", "ledger")
+    git("switch", "-qc", "topic")
+    (root / "docs/bugs/BR-001.md").unlink()
+    return ("--base", "main")
+
+
+def kept_on_a_branch(root: Path) -> tuple[str, ...]:
+    ledger(root)
+    git("add", "-A")
+    git("commit", "-qm", "ledger")
+    git("switch", "-qc", "topic")
+    entry(root, "BR-002")
+    current(root)
+    return ("--base", "main")
+
+
 CASES: dict[str, Case] = {
     "unreadable-entry": Case(
         fires=(merge_markers_in_frontmatter,), clean=(ledger,), source="a reproduced run"
@@ -215,6 +234,9 @@ CASES: dict[str, Case] = {
         clean=(cited_from_the_index_header, cited_from_a_marked_file, cited_where_it_exists),
         source="a real ledger",
     ),
+    "entry-removed": Case(
+        fires=(deleted_on_a_branch,), clean=(kept_on_a_branch,), source="a review"
+    ),
     "tag-vocabulary": Case(
         fires=(an_unknown_tag, an_untagged_open_entry),
         clean=(an_untagged_fixed_entry, a_tagged_open_entry, no_vocabulary),
@@ -233,6 +255,7 @@ def test_every_rule_has_a_case() -> None:
             "foreign-index-content",
             "stale-index",
             "dangling-mention",
+            "entry-removed",
             "tag-vocabulary",
         }
     )

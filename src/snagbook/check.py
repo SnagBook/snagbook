@@ -1,7 +1,7 @@
 """`check`: every rule over one register. It reports every finding it can and never writes; a bad
 entry is one finding, not a stop. Which rules run is the register's and the project's data:
 `evidence-boundary` where the register names an evidence label, `tag-vocabulary` where the
-project names its tags."""
+project names its tags. With `--base`, `entry-removed` reads every fork point with the base."""
 
 from __future__ import annotations
 
@@ -13,8 +13,8 @@ from pathlib import PurePosixPath
 from snagbook import scan
 from snagbook.grammar import EntryError
 from snagbook.index import foreign_lines, index_text, render_body, split_index
-from snagbook.project import Ledger, Project, entry_paths, read_entries
-from snagbook.registers import EVIDENCE_PLACEHOLDER, Entry
+from snagbook.project import Ledger, Project, Refusal, entry_paths, git, read_entries
+from snagbook.registers import DIGITS, EVIDENCE_PLACEHOLDER, Entry
 
 ALL_RULES = (
     "unreadable-entry",
@@ -22,8 +22,10 @@ ALL_RULES = (
     "foreign-index-content",
     "stale-index",
     "dangling-mention",
+    "entry-removed",
     "tag-vocabulary",
 )
+_HISTORY = "fetch the whole history (`fetch-depth: 0` in CI) and pass a base this clone holds"
 
 
 @dataclass(frozen=True)
@@ -96,6 +98,43 @@ def _index_rules(
     return found
 
 
+def _listed(project: Project, *args: str) -> list[str]:
+    done = git(project.root, "--literal-pathspecs", "ls-tree", "-z", *args)
+    if done.returncode != 0:
+        raise Refusal(f"`git ls-tree` could not list a fork point: {done.stderr.strip()}")
+    return [item for item in done.stdout.split("\0") if item]
+
+
+def fork_entries(project: Project, ledger: Ledger, base: str) -> frozenset[str]:
+    """Root-relative paths of the entry files directly in the ledger's directory at any fork
+    point of HEAD with `base`. Unknown is refused, never read as no ledger."""
+    if base.startswith("-"):
+        raise Refusal(f"--base {base!r} is not a ref; {_HISTORY}")
+    if git(project.root, "rev-parse", "--is-shallow-repository").stdout.strip() != "false":
+        raise Refusal(f"this clone is shallow, so its fork points are unknown; {_HISTORY}")
+    forks = git(project.root, "merge-base", "--all", base, "HEAD")
+    if forks.returncode != 0:
+        raise Refusal(
+            f"--base {base!r} gives no fork point with HEAD: an unknown ref, unrelated "
+            f"history, or no commits yet; {_HISTORY}"
+        )
+    parts = ledger.directory.split("/")
+    name = re.compile(rf"{re.escape(ledger.directory)}/{ledger.register.prefix}-{DIGITS}\.md")
+    found: set[str] = set()
+    for fork in forks.stdout.split():
+        # Through a symlink, `ls-tree -r` answers nothing and exit 0.
+        for depth in range(1, len(parts) + 1):
+            prefix = "/".join(parts[:depth])
+            if any(item.startswith("120000 ") for item in _listed(project, fork, "--", prefix)):
+                raise Refusal(
+                    f"at the fork point {fork[:12]}, {prefix!r} is a symlink, so the ledger's "
+                    "entries there cannot be listed"
+                )
+        listed = _listed(project, "-r", "--name-only", fork, "--", ledger.directory)
+        found.update(path for path in listed if name.fullmatch(path))
+    return frozenset(found)
+
+
 def run_checks(project: Project, ledger: Ledger, base: str | None) -> list[Finding]:
     paths = entry_paths(project, ledger)
     present = {PurePosixPath(path).stem for path in paths}
@@ -112,4 +151,9 @@ def run_checks(project: Project, ledger: Ledger, base: str | None) -> list[Findi
         if identifier not in present:
             message = f"{identifier} has no entry file {ledger.directory}/{identifier}.md"
             findings.extend(Finding("dangling-mention", *place, message) for place in places)
+    if base is not None:
+        # Compared with the listing by exact name: a rename in case alone is a removal.
+        for path in sorted(fork_entries(project, ledger, base) - set(paths)):
+            message = f"is in the ledger at a fork point with {base!r} and gone from this tree"
+            findings.append(Finding("entry-removed", path, None, message))
     return findings

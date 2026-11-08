@@ -81,8 +81,8 @@ def test_a_users_grep_and_colour_config_changes_nothing(repo: Path) -> None:
 
 @pytest.mark.skipif(os.name == "nt", reason="Windows names cannot hold a newline")
 def test_a_name_with_a_newline_or_non_ascii_survives(repo: Path) -> None:
-    write(repo, "café\nline.md", "BR-001\n")
-    assert found(repo) == {"BR-001": [("café\nline.md", 1)]}
+    write(repo, "caf\u00e9\nline.md", "BR-001\n")
+    assert found(repo) == {"BR-001": [("caf\u00e9\nline.md", 1)]}
 
 
 def test_no_match_is_an_empty_result(repo: Path) -> None:
