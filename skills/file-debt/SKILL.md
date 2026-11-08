@@ -61,7 +61,7 @@ snagbook debt new "$title" --category <category> --area "$area" --impact <high|m
      pays it, not the principle it offends.
    - **Done when:** this entry's own end state, observable, and not shared with any other open
      entry. Two entries with one end state are one entry.
-5. Run `snagbook debt check`. It reports an `unfilled-body-line` for every `FILL:` line left, and
+5. Run `snagbook debt check`. It reports an `unfilled-body-line` while a `FILL:` line is left, and
    a `dead-path` for a path that no longer exists. A `stale-index` means the index needs
    `snagbook debt index`.
 6. Cite the entry by its bare identifier, `TD-nnn`, in the code, the plan or the commit that
