@@ -100,6 +100,54 @@ jobs:
           claude plugin install snagbook@snagbook
           cmp "$CLAUDE_CONFIG_DIR"/plugins/cache/snagbook/snagbook/*/skills/file-bug/SKILL.md skills/file-bug/SKILL.md
 
+  # The built wheel, alone, with nothing configured, outside the checkout. `check --base` on a
+  # pull request is this repository judged by the wheel that would ship.
+  clean-room:
+    name: Clean room
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          enable-cache: true
+          python-version: "3.14"
+      - name: Build the wheel
+        run: uv build
+      - name: The wheel has no Requires-Dist
+        run: |
+          unzip -p dist/*.whl '*.dist-info/METADATA' > "$RUNNER_TEMP/METADATA"
+          grep '^Name: snagbook$' "$RUNNER_TEMP/METADATA"
+          if grep '^Requires-Dist:' "$RUNNER_TEMP/METADATA"; then exit 1; fi
+      - name: The wheel installs in an empty HOME and its environment holds exactly one distribution
+        env:
+          HOME: ${{ runner.temp }}/install-home
+          UV_TOOL_DIR: ${{ runner.temp }}/uv-tools
+          UV_TOOL_BIN_DIR: ${{ runner.temp }}/uv-bin
+        run: |
+          mkdir "$HOME"
+          uv tool install dist/*.whl
+          installed="$(uv pip list --python "$UV_TOOL_DIR/snagbook/bin/python" --format=freeze)"
+          printf '%s\n' "$installed"
+          test "$(printf '%s\n' "$installed" | wc -l)" -eq 1
+          case "$installed" in snagbook==*) ;; *) exit 1 ;; esac
+          echo "$UV_TOOL_BIN_DIR" >> "$GITHUB_PATH"
+      - name: The whole scenario, outside the checkout, with an empty HOME
+        env:
+          HOME: ${{ runner.temp }}/run-home
+        run: |
+          mkdir "$HOME" "$RUNNER_TEMP/outside"
+          cd "$RUNNER_TEMP/outside"
+          python3 -I "$GITHUB_WORKSPACE/scripts/clean_room.py"
+      - name: The built wheel checks this repository against main
+        if: github.event_name == 'pull_request'
+        env:
+          HOME: ${{ runner.temp }}/run-home
+        run: snagbook bugs check --base origin/main
+
   # Nothing from a private project may reach this repository: the gate reads every tracked file
   # and every ref's history, so it needs the whole history, and it proves its own list fails
   # where it must before its pass counts for anything.
