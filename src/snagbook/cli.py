@@ -11,10 +11,10 @@ import unicodedata
 from collections.abc import Callable, Sequence
 from typing import Any, NoReturn, TextIO
 
-from snagbook import __version__, check, index
+from snagbook import __version__, check, index, write
 from snagbook.grammar import EntryError
 from snagbook.project import Ledger, Project, Refusal, Unfinished, load_project
-from snagbook.registers import REGISTERS
+from snagbook.registers import REGISTERS, Register
 
 
 def _escaped(character: str) -> str:
@@ -73,12 +73,40 @@ def _check(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
     return 1 if findings else 0
 
 
+def _new(project: Project, ledger: Ledger, args: argparse.Namespace) -> int:
+    scalars, listed = write.template_keys(ledger.register)
+    values = {key: getattr(args, key) or "" for key in scalars}
+    lists = {key: tuple(getattr(args, key) or ()) for key in listed}
+    filed = write.file_entry(project, ledger, args.title, values, lists, fetch=not args.no_fetch)
+    if filed.warning:
+        emit(f"snagbook: warning: {filed.warning}", stream=sys.stderr)
+    emit(filed.relative)
+    return 0
+
+
+def _add_new(commands: Any, register: Register) -> None:
+    """`new`, its options read off the register: a key the template leaves a line for is an
+    option, required where a live entry requires it, with the key's vocabulary as choices."""
+    filer = commands.add_parser("new", help="file an entry under a number no visible branch holds")
+    filer.add_argument("title")
+    scalars, listed = write.template_keys(register)
+    for key in scalars:
+        required = key in register.required_unless_void
+        choices = register.vocabularies.get(key)
+        filer.add_argument(f"--{key.replace('_', '-')}", required=required, choices=choices)
+    for key in listed:
+        filer.add_argument(f"--{key.replace('_', '-')}", nargs="+", metavar=key.upper())
+    filer.add_argument("--no-fetch", action="store_true", help="do not fetch origin first")
+    filer.set_defaults(handler=_new)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = _Parser(prog="snagbook")
     parser.add_argument("--version", action="version", version=f"snagbook {__version__}")
     registers = parser.add_subparsers(dest="register", required=True)
-    for name in REGISTERS:
+    for name, register in REGISTERS.items():
         commands = registers.add_parser(name).add_subparsers(dest="command", required=True)
+        _add_new(commands, register)
         rebuild = commands.add_parser("index", help="rewrite the index body from the entry files")
         rebuild.set_defaults(handler=_index)
         checker = commands.add_parser("check", help="report what is wrong; never writes")
