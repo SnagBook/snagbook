@@ -5,7 +5,9 @@ from __future__ import annotations
 import contextlib
 import fnmatch
 import os
+import re
 import secrets
+import shutil
 import stat
 import subprocess
 import time
@@ -15,8 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Any
 
-from snagbook.grammar import EntryError
-from snagbook.registers import REGISTERS, TAG, Entry, Register, parse_entry
+from snagbook.grammar import EntryError, lf
+from snagbook.registers import REGISTERS, TAG, Entry, Register, id_pattern, parse_entry
 
 CONFIG = "snagbook.toml"
 _REPLACE_ATTEMPTS = 5
@@ -79,9 +81,12 @@ def normalise(value: str) -> str:
     """`value` spelled as the tree spells it: `./bugs`, `bugs/` and `bugs/.` are `bugs`."""
     if "\\" in value:
         raise Refusal(f"{value!r}: a backslash is not a path separator here")
-    if value.startswith("/") or PureWindowsPath(value).drive:
+    if value.startswith("/"):
         raise Refusal(f"{value!r}: an absolute path is not allowed")
     parts = [part for part in value.split("/") if part not in ("", ".")]
+    # On any component: Windows joins `C:..` to a path as `..`, and `D:x` as another drive.
+    if any(PureWindowsPath(part).drive for part in parts):
+        raise Refusal(f"{value!r} names a drive")
     if ".." in parts:
         raise Refusal(f"{value!r} leaves the root")
     if not parts:
@@ -124,7 +129,7 @@ def read_text(root: Path, relative: str, *, raw: bool = False) -> str:
         raise EntryError(f"{relative}: is not valid UTF-8 ({error.reason})") from error
     except OSError as error:
         raise EntryError(f"{relative}: could not be read ({error.strerror})") from error
-    return text if raw else text.replace("\r\n", "\n").replace("\r", "\n")
+    return text if raw else lf(text)
 
 
 def _replace(temp: Path, target: Path) -> None:
@@ -155,7 +160,7 @@ def write_within(root: Path, relative: str, data: bytes, *, exclusive: bool = Fa
             os.link(temp, target)
         else:
             if target.exists():
-                os.chmod(temp, stat.S_IMODE(os.stat(target).st_mode))
+                shutil.copymode(target, temp)
             _replace(temp, target)
     finally:
         with contextlib.suppress(FileNotFoundError):
@@ -219,12 +224,11 @@ def load_project(start: Path | None = None) -> Project:
         raise Refusal("not inside a git work tree")
     toplevel = Path(top.stdout.rstrip("\n")).resolve()
     candidates = [here, *here.parents]
-    root = toplevel
+    root, config = toplevel, dict[str, Any]()
     for candidate in candidates[: candidates.index(toplevel) + 1]:
         if os.path.lexists(candidate / CONFIG):
-            root = candidate
+            root, config = candidate, _config(candidate)
             break
-    config = _config(root) if os.path.lexists(root / CONFIG) else {}
     ledgers: dict[str, Ledger] = {}
     for name, register in REGISTERS.items():
         table = _table(config, name, _PATHS_KEYS if "paths" in register.lists else _LEDGER_KEYS)
@@ -258,16 +262,25 @@ def entry_paths(project: Project, ledger: Ledger) -> list[str]:
     )
 
 
-def read_entries(project: Project, ledger: Ledger) -> tuple[list[Entry], list[EntryError]]:
-    """Every entry that parses, by number, and every one that does not, by path."""
+def entry_shape(ledger: Ledger) -> re.Pattern[str]:
+    """An entry file's root-relative path, its digits as group 1; use with `fullmatch`."""
+    identifier = id_pattern(ledger.register.prefix).pattern
+    return re.compile(rf"{re.escape(ledger.directory)}/{identifier}\.md")
+
+
+def read_entries(
+    project: Project, ledger: Ledger
+) -> tuple[list[Entry], list[tuple[str, EntryError]]]:
+    """Every entry that parses, by number, and (path, error) for every one that does not, by
+    path."""
     entries: list[Entry] = []
-    errors: list[EntryError] = []
+    errors: list[tuple[str, EntryError]] = []
     for path in entry_paths(project, ledger):
         try:
             text = read_text(project.root, path)
             entries.append(parse_entry(text, path, ledger.register, ledger.extra_keys))
         except EntryError as error:
-            errors.append(error)
+            errors.append((path, error))
     return sorted(entries, key=lambda entry: entry.number), errors
 
 
@@ -275,5 +288,5 @@ def load_entries(project: Project, ledger: Ledger) -> list[Entry]:
     """Every entry, by number; the first entry that does not parse is raised."""
     entries, errors = read_entries(project, ledger)
     if errors:
-        raise errors[0]
+        raise errors[0][1]
     return entries

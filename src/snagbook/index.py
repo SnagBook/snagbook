@@ -9,6 +9,7 @@ import posixpath
 import re
 from pathlib import PurePosixPath
 
+from snagbook.grammar import lf
 from snagbook.project import (
     Ledger,
     Project,
@@ -78,7 +79,7 @@ def render_body(entries: list[Entry], ledger: Ledger) -> str:
     link = _link(ledger)
     blocks = []
     for section in ledger.register.sections:
-        chosen = [entry for entry in entries if entry.status in section.statuses]
+        chosen = [entry for entry in entries if entry.status == section.status]
         rows = ranked(chosen, section, ledger.register)
         lines = "".join(
             f"| {' | '.join(_cell(entry, key, link) for _, key in section.columns)} |\n"
@@ -120,12 +121,14 @@ def index_text(project: Project, ledger: Ledger) -> str:
     return read_text(project.root, ledger.index, raw=True)
 
 
-def refuse_destruction(project: Project, ledger: Ledger, gone: str | None = None) -> None:
-    """Refuse while regenerating would destroy a line below the header. `gone` is the entry
-    `renumber` moves away: its row stays in the index until the move's last write."""
+def refuse_destruction(project: Project, ledger: Ledger, gone: str | None = None) -> str:
+    """Refuse while regenerating would destroy a line below the header; the index text that was
+    judged, otherwise. `gone` is the entry `renumber` moves away: its row stays in the index
+    until the move's last write."""
     # The index first: a file is written before its row, so a row a parallel run adds has a file
     # by the time of the listing, and is never taken for a row with no entry.
-    body = split_index(index_text(project, ledger))[1]
+    text = index_text(project, ledger)
+    body = split_index(text)[1]
     present = {PurePosixPath(path).stem for path in entry_paths(project, ledger)} | {gone or ""}
     foreign = foreign_lines(body, ledger, present)
     if foreign:
@@ -134,16 +137,16 @@ def refuse_destruction(project: Project, ledger: Ledger, gone: str | None = None
             f"snagbook, the first being {foreign[0]!r}; regenerating would destroy them, and "
             "they exist nowhere else: recover them first"
         )
+    return text
 
 
 def regenerate(project: Project, ledger: Ledger, gone: str | None = None) -> bool:
     """Write the header as it stands and the body as the entry files render it; `False`, and
     nothing written, when the body is already that."""
-    refuse_destruction(project, ledger, gone)
+    text = refuse_destruction(project, ledger, gone)
     body = render_body(load_entries(project, ledger), ledger)
-    text = index_text(project, ledger)
     header, current = split_index(text)
-    if current.replace("\r\n", "\n").replace("\r", "\n") == body:
+    if lf(current) == body:
         return False
     if not text:
         header = render_header(ledger)

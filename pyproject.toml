@@ -57,7 +57,7 @@ ignore = ["PLR2004"]  # magic values: tests compare against literal exit codes a
 
 [tool.mypy]
 strict = true
-files = ["src", "tests"]
+files = ["src", "tests", "scripts", ".github"]
 
 [tool.pytest.ini_options]
 addopts = ["--strict-markers", "--strict-config"]

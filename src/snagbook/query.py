@@ -7,26 +7,30 @@ from pathlib import Path, PurePosixPath
 
 from snagbook.index import ranked
 from snagbook.project import Ledger, Project, Refusal, load_entries
-from snagbook.registers import REGISTERS, Entry
+from snagbook.registers import Entry
 
 
 def _overlap(a: tuple[str, ...], b: tuple[str, ...]) -> bool:
-    """Whether one path contains the other, by whole components: `src/a` is not in `src/ab`."""
+    """Whether one path contains the other, by whole components: `src/a` is not in `src/ab`,
+    and the root contains every path."""
     n = min(len(a), len(b))
-    return n > 0 and a[:n] == b[:n]
+    return a[:n] == b[:n]
 
 
-def _parts_below_root(project: Project, argument: str, cwd: Path) -> tuple[str, ...]:
+def _parts_below_root(project: Project, argument: str) -> tuple[str, ...]:
+    if not argument:
+        raise Refusal("'' names no path")
     try:
-        return (cwd / argument).resolve().relative_to(project.root).parts
+        return Path(argument).resolve().relative_to(project.root).parts
     except ValueError as error:
         raise Refusal(f"{argument!r} is outside the project root {project.root}") from error
 
 
-def touching(project: Project, ledger: Ledger, paths: list[str], cwd: Path) -> list[Entry]:
-    """Live entries whose `paths` overlap any of `paths`, read from `cwd`, in the index's order."""
+def touching(project: Project, ledger: Ledger, paths: list[str]) -> list[Entry]:
+    """Live entries whose `paths` overlap any of `paths`, read from the working directory, in the
+    index's order."""
     register = ledger.register
-    asked = [_parts_below_root(project, path, cwd) for path in paths]
+    asked = [_parts_below_root(project, path) for path in paths]
     found = [
         entry
         for entry in load_entries(project, ledger)
@@ -50,7 +54,7 @@ def tagged(project: Project, tags: tuple[str, ...]) -> list[Entry]:
         register = ledger.register
         rank = register.vocabularies[register.level]
         rows.extend(
-            (rank.index(entry.fields[register.level]), register.prefix, entry.number, entry)
+            (rank.index(entry.level), register.prefix, entry.number, entry)
             for entry in load_entries(project, ledger)
             if entry.status in register.live and wanted & set(entry.lists["tags"])
         )
@@ -66,8 +70,3 @@ def tag_counts(project: Project) -> dict[str, dict[str, int]]:
             for tag in entry.lists["tags"]:
                 counts.setdefault(tag, dict.fromkeys(project.ledgers, 0))[name] += 1
     return dict(sorted(counts.items()))
-
-
-def level(entry: Entry) -> str:
-    """The value of the key its register ranks entries by; each register has its own such key."""
-    return next(entry.fields[r.level] for r in REGISTERS.values() if r.level in entry.fields)

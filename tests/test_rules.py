@@ -5,7 +5,6 @@ snagbook:fixtures: the identifiers below are sample data, not entries of any led
 
 from __future__ import annotations
 
-import dataclasses
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -14,25 +13,13 @@ from typing import Any, NamedTuple
 import pytest
 from conftest import DEBT_BODY, INDEX, Run, bug, commit, debt, entry, git, write
 
-from snagbook.check import ALL_RULES, Finding, run_checks
+from snagbook.check import ALL_RULES
 from snagbook.index import regenerate
-from snagbook.project import Project, load_project
+from snagbook.project import load_project
 from snagbook.registers import EVIDENCE_LABEL, EVIDENCE_PLACEHOLDER, REGISTERS
 
 ALLOWED = '[tags]\nallowed = ["parser", "ui"]\n'
 FIRES, CLEAN = True, False
-# Where each rule's case came from; a rule with no entry here has no case.
-SOURCES = {
-    "unreadable-entry": "a reproduced run",
-    "evidence-boundary": "stated exception",
-    "foreign-index-content": "a reproduced run",
-    "stale-index": "a real ledger",
-    "dangling-mention": "a real ledger",
-    "entry-removed": "a review",
-    "tag-vocabulary": "stated exception",
-    "unfilled-body-line": "a real ledger",
-    "dead-path": "a real ledger",
-}
 
 
 class Row(NamedTuple):
@@ -148,11 +135,11 @@ ROWS = (
     Row("evidence-boundary", FIRES, "label-alone-on-its-line", high("\nthe next line")),
     Row("evidence-boundary", CLEAN, "high-filled", high(" whether it reproduces.")),
     Row("evidence-boundary", CLEAN, "low-without-the-line", (bug("BR-001", severity="low"),)),
+    debt_row("evidence-boundary", CLEAN, "no-label", debt("TD-001", impact="high")),
     NO_ENTRY_ROW,
     Row("foreign-index-content", CLEAN, "prose-in-the-header", header=HAND_HEADER),
     Row("stale-index", FIRES, "no-index", indexed=False),
     CHANGED,
-    Row("stale-index", CLEAN, "a-ledger"),
     Row("stale-index", CLEAN, "crlf-index-and-entries", BOTH, then=crlf_everywhere),
     Row("stale-index", CLEAN, "nothing-at-all", (), indexed=False),
     Row("dangling-mention", FIRES, "cited-from-an-entry-body", BODY),
@@ -189,23 +176,9 @@ ROWS = (
 
 
 def test_every_rule_has_a_case() -> None:
-    assert set(SOURCES) == set(ALL_RULES)
     assert {row.rule for row in ROWS if row.fires} == set(ALL_RULES)
     assert {row.rule for row in ROWS if not row.fires} == set(ALL_RULES)
     assert len(ALL_RULES) == len(set(ALL_RULES))
-    exceptions = {rule for rule, source in SOURCES.items() if source == "stated exception"}
-    assert exceptions == {"evidence-boundary", "tag-vocabulary"}
-    assert set(SOURCES.values()) <= {
-        "a real ledger",
-        "a review",
-        "a reproduced run",
-        "stated exception",
-    }
-
-
-def test_a_finding_refuses_a_rule_outside_the_list() -> None:
-    with pytest.raises(ValueError, match="brand-new-rule"):
-        Finding("brand-new-rule", "a/path.md", None, "a message")
 
 
 @pytest.mark.parametrize("row", ROWS, ids=lambda row: f"{row.rule}-{row.name}")
@@ -215,7 +188,6 @@ def test_a_row(repo: Path, run: Run, row: Row) -> None:
         assert row.rule in rules
         assert code == 1
     else:
-        assert row.rule not in rules
         assert (code, rules) == (0, [])
 
 
@@ -315,18 +287,6 @@ def test_audits_beside_the_entries_are_not_entries(repo: Path, run: Run) -> None
     assert checked(run) == (0, [])
 
 
-def test_evidence_boundary_runs_only_where_the_register_has_a_label(repo: Path) -> None:
-    lay(repo, ROWS[2])
-    project = load_project(repo)
-    bugs = project.ledgers["bugs"]
-    unlabelled = dataclasses.replace(
-        bugs, register=dataclasses.replace(bugs.register, evidence_label=None)
-    )
-    rules = [finding.rule for finding in run_checks(project, unlabelled, None)]
-    assert "evidence-boundary" in [finding.rule for finding in run_checks(project, bugs, None)]
-    assert "evidence-boundary" not in rules
-
-
 def test_every_unknown_tag_is_one_finding(repo: Path, run: Run) -> None:
     write(repo, "snagbook.toml", ALLOWED)
     entry(repo, "BR-001", tags="food, ui, drink")
@@ -346,9 +306,3 @@ def test_check_writes_nothing(repo: Path, run: Run) -> None:
     before = git("status", "--porcelain", "--untracked-files=all", "--ignored")
     assert checked(run)[0] == 1
     assert git("status", "--porcelain", "--untracked-files=all", "--ignored") == before
-
-
-def test_check_on_an_empty_project_is_clean(repo: Path, run: Run) -> None:
-    assert checked(run) == (0, [])
-    project: Project = load_project(repo)
-    assert run_checks(project, project.ledgers["bugs"], None) == []

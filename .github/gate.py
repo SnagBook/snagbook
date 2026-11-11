@@ -142,13 +142,17 @@ def find(top: Path, lists: list[Path], texts: list[Path]) -> list[str]:
     return failures
 
 
-def seeded(scratch: Path, listed: Path) -> Path:
-    """A fresh repository whose one commit holds the list, as `words.tsv`."""
+def seeded(scratch: Path, listed: Path, sample: str | None = None) -> Path:
+    """A fresh repository whose one commit holds the list, as `words.tsv`; `sample`, when given,
+    is staged on top of it as `seed.txt`."""
     top = Path(scratch, f"r{len(list(scratch.iterdir()))}")
     git(scratch, "init", "-q", "--initial-branch=main", str(top))
     (top / "words.tsv").write_bytes(listed.read_bytes())
     git(top, "add", "words.tsv")
     git(top, "commit", "-q", "-m", "start")
+    if sample is not None:
+        (top / "seed.txt").write_text(sample, encoding="utf-8")
+        git(top, "add", "seed.txt")
     return top
 
 
@@ -161,9 +165,7 @@ def prove_second_list(scratch: Path, listed: Path, number: int, sample: str) -> 
     """The sample seeded as a hit only the second list given can name."""
     first = scratch / "first.tsv"
     first.write_text("never-in-a-seed\tnever-in-a-seed\n", encoding="utf-8")
-    top = seeded(scratch, listed)
-    (top / "seed.txt").write_text(sample, encoding="utf-8")
-    git(top, "add", "seed.txt")
+    top = seeded(scratch, listed, sample)
     second = f"words.tsv:{number}"
     if any(failure.endswith(second) for failure in find(top, [first, top / "words.tsv"], [])):
         return []
@@ -172,9 +174,7 @@ def prove_second_list(scratch: Path, listed: Path, number: int, sample: str) -> 
 
 def prove_exit(scratch: Path, listed: Path, number: int, sample: str) -> list[str]:
     """The sample seeded as a hit, through a real run of this file: exit code and all."""
-    top = seeded(scratch, listed)
-    (top / "seed.txt").write_text(sample, encoding="utf-8")
-    git(top, "add", "seed.txt")
+    top = seeded(scratch, listed, sample)
     done = subprocess.run(
         [sys.executable, "-I", __file__, "words.tsv"],
         cwd=top,
@@ -213,9 +213,7 @@ def prove(lists: list[Path]) -> list[str]:
             if find(top, [top / "words.tsv"], []):
                 problems.append(f"{listed}: a clean repository holding the list fails")
             for number, _, sample in words:
-                top = seeded(scratch, listed)
-                (top / "seed.txt").write_text(sample, encoding="utf-8")
-                git(top, "add", "seed.txt")
+                top = seeded(scratch, listed, sample)
                 if not caught(top, number):
                     problems.append(f"{listed}:{number}: the sample in the tree passes")
                 git(top, "commit", "-q", "-m", "seed")

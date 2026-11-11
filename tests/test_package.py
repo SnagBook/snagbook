@@ -5,12 +5,11 @@ from __future__ import annotations
 import ast
 import json
 import os
-import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 
-from conftest import Result, refused
+from conftest import Result, Run, git, git_exit, refused
 
 import snagbook
 
@@ -60,12 +59,12 @@ def _output_reaches(tree: ast.Module) -> Iterator[str]:
             yield f"import {module} {name}".rstrip()
 
 
-def test_version_flag(run: Callable[..., Result]) -> None:
+def test_version_flag(run: Run) -> None:
     result = run("--version")
     assert result == Result(0, f"snagbook {snagbook.__version__}\n", "")
 
 
-def test_no_arguments_is_a_usage_error(run: Callable[..., Result]) -> None:
+def test_no_arguments_is_a_usage_error(run: Run) -> None:
     refused(run(), "usage: snagbook")
 
 
@@ -98,12 +97,6 @@ def test_only_cli_writes_output() -> None:
 def test_repo_fixture_is_isolated(repo: Path) -> None:
     assert Path.cwd() == repo
     assert Path(os.environ["HOME"]).parent == repo.parent
-    top = subprocess.run(
-        ["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True, check=True
-    )
-    assert Path(top.stdout.strip()).resolve() == repo.resolve()
+    assert Path(git("rev-parse", "--show-toplevel").strip()).resolve() == repo.resolve()
     # No identity in any config file: it comes from the environment alone.
-    name = subprocess.run(
-        ["git", "config", "user.name"], capture_output=True, text=True, check=False
-    )
-    assert name.returncode == 1
+    assert git_exit("config", "user.name") == 1

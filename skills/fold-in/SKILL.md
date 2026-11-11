@@ -21,13 +21,14 @@ control.
 1. Name the topics the work touches. Run `snagbook tagged` with no arguments: it lists every tag
    in use with its count per register, which is the vocabulary to choose from. Its counts cover
    every status, so a count can be larger than what the next command lists.
-2. Ask for each topic. The tag goes through a quoted heredoc, so the shell reads it as data.
+2. Ask for each topic. The tag goes through a quoted heredoc, so the shell reads it as data, and
+   after `--`, so it is not taken for an option.
 
 ```bash
 IFS= read -r tag <<'TAG'
 <tag>
 TAG
-snagbook tagged "$tag"
+snagbook tagged -- "$tag"
 ```
 
    It lists the live entries of both registers that carry the tag, bugs and debt together, most
@@ -43,13 +44,16 @@ snagbook tagged "$tag"
 ## About to edit files
 
 1. Ask for each path about to change. A file name can hold `$(...)` or a `$`, so it goes through
-   a quoted heredoc and the shell reads it as data.
+   a quoted heredoc and the shell reads it as data, and after `--`, so it is not taken for an
+   option. A value is one line: a name holding a line break never goes into a heredoc, where a
+   line equal to the delimiter would end it and the lines after it would run as commands; ask
+   for its directory instead.
 
 ```bash
 IFS= read -r target <<'TARGET'
 <path>
 TARGET
-snagbook debt touching "$target"
+snagbook debt touching -- "$target"
 ```
 
    It prints the open debt whose `paths` overlap it.

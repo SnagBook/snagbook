@@ -1,6 +1,6 @@
 # Changelog
 
-Newest first. Every entry is written for users.
+Newest first.
 
 ## 0.2.0
 
@@ -12,7 +12,6 @@ Newest first. Every entry is written for users.
   per register, or the live bugs and debt that carry any of the given tags.
 - The `file-debt` and `fold-in` skills; `file-bug` now picks tags from `snagbook tagged` and gives
   its area through a quoted heredoc as it does the title.
-- `snagbook debt check --base origin/main` for a project's CI beside the bug one.
 
 ## 0.1.0
 

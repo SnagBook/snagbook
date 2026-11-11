@@ -12,14 +12,15 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import PurePosixPath
+from typing import Literal, get_args
 
 from snagbook import scan
-from snagbook.grammar import EntryError
+from snagbook.grammar import EntryError, lf
 from snagbook.index import foreign_lines, index_text, render_body, split_index
-from snagbook.project import Ledger, Project, Refusal, contained, entry_paths, git, read_entries
-from snagbook.registers import DIGITS, EVIDENCE_PLACEHOLDER, UNFILLED, Entry, Register
+from snagbook.project import Ledger, Project, Refusal, contained, entry_shape, git, read_entries
+from snagbook.registers import EVIDENCE_PLACEHOLDER, UNFILLED, Entry, Register
 
-ALL_RULES = (
+Rule = Literal[
     "unreadable-entry",
     "evidence-boundary",
     "foreign-index-content",
@@ -29,20 +30,17 @@ ALL_RULES = (
     "unfilled-body-line",
     "dead-path",
     "tag-vocabulary",
-)
+]
+ALL_RULES: tuple[Rule, ...] = get_args(Rule)
 _HISTORY = "fetch the whole history (`fetch-depth: 0` in CI) and pass a base this clone holds"
 
 
 @dataclass(frozen=True)
 class Finding:
-    rule: str
+    rule: Rule
     path: str
     line: int | None
     message: str
-
-    def __post_init__(self) -> None:
-        if self.rule not in ALL_RULES:
-            raise ValueError(f"{self.rule!r} is not in ALL_RULES, so it has no case")
 
 
 def _unreadable(path: str, error: EntryError) -> Finding:
@@ -87,7 +85,7 @@ def _dead_paths(project: Project, entry: Entry) -> Iterator[Finding]:
 def _entry_rules(project: Project, ledger: Ledger, entry: Entry) -> Iterator[Finding]:
     register = ledger.register
     label = register.evidence_label
-    high = entry.fields[register.level] == "high"
+    high = entry.level == "high"
     if label and high and not _filled(label, EVIDENCE_PLACEHOLDER).search(entry.body):
         message = f"`{register.level}` is high and needs a filled `{label}` line"
         yield Finding("evidence-boundary", entry.path, None, message)
@@ -103,7 +101,7 @@ def _entry_rules(project: Project, ledger: Ledger, entry: Entry) -> Iterator[Fin
         if tag not in project.allowed_tags:
             message = f"tag {tag!r} is not in `tags.allowed`"
             yield Finding("tag-vocabulary", entry.path, None, message)
-    if not tags and entry.status in register.live:
+    if not tags and live:
         message = "a live entry carries no tag, and `tags.allowed` is set"
         yield Finding("tag-vocabulary", entry.path, None, message)
 
@@ -125,8 +123,7 @@ def _index_rules(
     ]
     # Not while foreign content stands or an entry is unreadable: `index` would refuse, and
     # recommending it would hand over the destructive step.
-    body = body.replace("\r\n", "\n").replace("\r", "\n")
-    if not (found or unreadable) and (text or present) and body != render_body(entries, ledger):
+    if not (found or unreadable) and (text or present) and lf(body) != render_body(entries, ledger):
         command = f"snagbook {ledger.register.name} index"
         message = f"does not match the entry files; run `{command}`"
         found.append(Finding("stale-index", ledger.index, None, message))
@@ -154,7 +151,7 @@ def fork_entries(project: Project, ledger: Ledger, base: str) -> frozenset[str]:
             f"history, or no commits yet; {_HISTORY}"
         )
     parts = ledger.directory.split("/")
-    name = re.compile(rf"{re.escape(ledger.directory)}/{ledger.register.prefix}-{DIGITS}\.md")
+    name = entry_shape(ledger)
     found: set[str] = set()
     for fork in forks.stdout.split():
         # Through a symlink, `ls-tree -r` answers nothing and exit 0.
@@ -174,25 +171,21 @@ def run_checks(project: Project, ledger: Ledger, base: str | None) -> list[Findi
     # The index first: a file is written before its row, so a row a parallel run adds has a file
     # by the time of the listing, and is never taken for a row with no entry.
     text = index_text(project, ledger)
-    paths = entry_paths(project, ledger)
-    present = {PurePosixPath(path).stem for path in paths}
     entries, errors = read_entries(project, ledger)
-    # `read_entries` keeps path order, so the paths that did not parse pair with its errors.
-    parsed = {entry.path for entry in entries}
-    failed = [path for path in paths if path not in parsed]
-    findings = [_unreadable(path, error) for path, error in zip(failed, errors, strict=True)]
+    paths = {entry.path for entry in entries} | {path for path, _ in errors}
+    present = {PurePosixPath(path).stem for path in paths}
+    findings = [_unreadable(path, error) for path, error in errors]
     for entry in entries:
         findings.extend(_entry_rules(project, ledger, entry))
     findings.extend(_index_rules(text, ledger, entries, present, bool(errors)))
-    skip = scan.marked(project) | {ledger.index}
-    for identifier, places in scan.mentions(project, ledger.register, skip=skip).items():
+    for identifier, places in scan.mentions(project, ledger).items():
         if identifier not in present:
             count = f"(referenced {len(places)} time(s))"
             message = f"mentions {identifier}, which has no entry file {count}"
             findings.append(Finding("dangling-mention", *min(places), message))
     if base is not None:
         # Compared with the listing by exact name: a rename in case alone is a removal.
-        for path in sorted(fork_entries(project, ledger, base) - set(paths)):
+        for path in sorted(fork_entries(project, ledger, base) - paths):
             message = f"is in the ledger at a fork point with {base!r} and gone from this tree"
             findings.append(Finding("entry-removed", path, None, message))
     return findings

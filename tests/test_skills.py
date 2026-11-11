@@ -29,8 +29,12 @@ ABSENT = ("uvx", "pip install", "claude")
 _FENCE = re.compile(r"^```[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
 _COMMAND_SPAN = re.compile(r"(?<!`)`(snagbook (?:(?:bugs|debt) |tagged)[^`]*)`(?!`)")
 _PLACEHOLDER = re.compile(r"<([^<>|]+)[^<>]*>")
-# The title's text in double quotes; `"$title"`, the variable the heredoc fills, is not.
-_DOUBLE_QUOTED_TITLE = re.compile(r'snagbook (?:bugs|debt) new +"(?!\$title")')
+ONE_LINE = (
+    "A value is one line: one holding a line break never goes into a heredoc, where a line equal "
+    "to the delimiter would end it and the lines after it would run as commands."
+)
+# A variable a heredoc fills, in double quotes: the one form a value takes on a command line.
+_VARIABLE = re.compile(r'"\$\w+"')
 _HEREDOC = re.compile(r"<<'(\w+)'\n.*?^\1\n", re.MULTILINE | re.DOTALL)
 # Outside a quoted heredoc: an open `<placeholder>`, a bare `$variable`, an upper-case stand-in.
 _VALUE_ON_THE_LINE = re.compile(r'<[^<>|]+>|(?<!")\$\w+|\b[A-Z]{3,}\b')
@@ -105,9 +109,23 @@ def test_a_skill_names_no_tool_installer_or_other_product(skill: str) -> None:
 
 
 @pytest.mark.parametrize("skill", SKILLS)
-def test_no_skill_models_a_double_quoted_title(skill: str) -> None:
-    # In double quotes a backtick in the title runs; real titles hold them.
-    assert _DOUBLE_QUOTED_TITLE.search(text_of(skill)) is None
+def test_a_command_double_quotes_nothing_but_a_variable(skill: str) -> None:
+    # In double quotes a backtick in a title runs; real titles hold them.
+    assert [c for c in commands_in(text_of(skill)) if '"' in _VARIABLE.sub("", c)] == []
+
+
+@pytest.mark.parametrize("skill", SKILLS)
+def test_no_variable_can_be_taken_for_an_option(skill: str) -> None:
+    # `"$title"` holding `-h` prints the help and files nothing, unless `=` or `--` is before it.
+    for command in commands_in(text_of(skill)):
+        for variable in _VARIABLE.finditer(command):
+            before = command[: variable.start()]
+            assert before.endswith("=") or " -- " in before, command
+
+
+@pytest.mark.parametrize("skill", ["file-bug", "file-debt"])
+def test_a_skill_that_files_a_value_says_it_is_one_line(skill: str) -> None:
+    assert ONE_LINE in one_line(text_of(skill))
 
 
 @pytest.mark.parametrize("skill", SKILLS)
