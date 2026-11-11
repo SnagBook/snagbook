@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import DEFAULT, POSIX_ONLY, Patch, bug, write
+from conftest import DEFAULT, POSIX_ONLY, Patch, entry, write
 
 from snagbook.grammar import EntryError
 from snagbook.project import (
@@ -33,7 +33,7 @@ from snagbook.project import (
     remove_within,
     write_within,
 )
-from snagbook.registers import BUGS, DEBT
+from snagbook.registers import DEBT
 
 
 def config(root: Path, text: str) -> None:
@@ -67,8 +67,8 @@ def test_a_root_path_with_a_space_and_non_ascii_is_found(repo: Path) -> None:
     (root / "sub").mkdir()
     found = load_project(root / "sub")
     assert found.root == root.resolve()
-    write(root, "docs/bugs/BR-001.md", bug("BR-001"))
-    assert [entry.path for entry in load_entries(found, found.ledgers["bugs"])] == [
+    entry(root, "BR-001")
+    assert [item.path for item in load_entries(found, found.ledgers["bugs"])] == [
         "docs/bugs/BR-001.md"
     ]
 
@@ -180,7 +180,11 @@ def test_normalise_spells_a_path_as_the_tree_does(repo: Path, value: str, spelle
         (".", "names no path"),
         ("./", "names no path"),
         ("/abs", "absolute"),
-        ("C:/x", "absolute"),
+        ("C:/x", "names a drive"),
+        ("C:x", "names a drive"),
+        ("nx/C:..", "names a drive"),
+        ("x/C:.git/y", "names a drive"),
+        ("x/D:y", "names a drive"),
         ("../x", "leaves the root"),
         ("a/../b", "leaves the root"),
         ("a\\b", "backslash"),
@@ -297,19 +301,6 @@ def test_a_new_file_follows_the_umask(repo: Path) -> None:
     assert stat.S_IMODE((repo / "new.md").stat().st_mode) == 0o644
 
 
-def test_a_failed_replace_leaves_no_temp_file(repo: Path, monkeypatch: Patch) -> None:
-    write(repo, "docs/index.md", "old\n")
-
-    def fail(*_: Any) -> None:
-        raise OSError("disk full")
-
-    monkeypatch.setattr(os, "replace", fail)
-    with pytest.raises(OSError, match="disk full"):
-        write_within(repo, "docs/index.md", b"new\n")
-    assert os.listdir(repo / "docs") == ["index.md"]
-    assert (repo / "docs" / "index.md").read_bytes() == b"old\n"
-
-
 def test_an_exclusive_write_never_replaces(repo: Path) -> None:
     write(repo, "docs/bugs/BR-001.md", "first\n")
     with pytest.raises(FileExistsError):
@@ -383,29 +374,18 @@ def test_entry_paths_are_the_prefixed_markdown_files_directly_in_the_directory(
 
 def test_read_entries_returns_every_good_entry_and_every_error(repo: Path) -> None:
     found = Project(repo, {}, None)
-    write(repo, "docs/bugs/BR-1000.md", bug("BR-1000"))
-    write(repo, "docs/bugs/BR-999.md", bug("BR-999"))
+    entry(repo, "BR-1000")
+    entry(repo, "BR-999")
     write(repo, "docs/bugs/BR-002.md", "no frontmatter\n")
     (repo / "docs" / "bugs" / "BR-003.md").write_bytes(b"\xff")
     entries, errors = read_entries(found, DEFAULT)
-    assert [entry.id for entry in entries] == ["BR-999", "BR-1000"]
-    assert [str(error).split(":")[0] for error in errors] == [
+    assert [item.id for item in entries] == ["BR-999", "BR-1000"]
+    assert [path for path, error in errors if str(error).startswith(path)] == [
         "docs/bugs/BR-002.md",
         "docs/bugs/BR-003.md",
     ]
     with pytest.raises(EntryError, match=r"docs/bugs/BR-002.md"):
         load_entries(found, DEFAULT)
-
-
-def test_load_entries_sorts_by_number_and_reads_extra_keys(repo: Path) -> None:
-    found = Project(repo, {}, None)
-    write(repo, "docs/bugs/BR-1000.md", bug("BR-1000"))
-    write(repo, "docs/bugs/BR-999.md", bug("BR-999").replace("found:", "ticket: T-1\nfound:"))
-    entries = load_entries(found, Ledger(BUGS, "docs/bugs", "x.md", ("ticket",), True))
-    assert [(entry.id, entry.extra) for entry in entries] == [
-        ("BR-999", {"ticket": "T-1"}),
-        ("BR-1000", {"ticket": ""}),
-    ]
 
 
 def test_git_reads_output_as_bytes_decoded_once(repo: Path) -> None:

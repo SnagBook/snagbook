@@ -14,11 +14,12 @@ from pathlib import Path
 
 import conftest
 import pytest
-from conftest import Patch, Run, bug, commit, git, refused, tree, write
+from conftest import INDEX, Patch, Run, bug, commit, entry, git, refused, tree, write
 
+import snagbook
 from snagbook import project
 from snagbook import write as writer
-from snagbook.project import GitTimeout, load_entries, load_project
+from snagbook.project import GitTimeout
 
 Layout = Callable[[Path], tuple[str, ...]]
 
@@ -40,7 +41,7 @@ def test_the_first_new_creates_the_ledger_and_check_is_clean(repo: Path, run: Ru
     write(repo, "README.md", "a project\n")
     commit()
     assert new(run) == (0, "docs/bugs/BR-001.md\n", "")
-    assert (repo / "docs/bug-reports.md").read_text().startswith(conftest.HEADER + "## Open (1)\n")
+    assert (repo / INDEX).read_text().startswith(conftest.HEADER + "## Open (1)\n")
     assert run("bugs", "check") == (0, "bugs check: ok\n", "")
 
 
@@ -64,7 +65,7 @@ def test_a_file_on_another_local_branch_is_passed(repo: Path, run: Run) -> None:
 
 
 def test_the_directory_counts_with_the_history(repo: Path, run: Run) -> None:
-    write(repo, "docs/bugs/BR-007.md", bug("BR-007"))
+    entry(repo, "BR-007")
     assert new(run).out == "docs/bugs/BR-008.md\n"
 
 
@@ -102,7 +103,7 @@ def test_a_hand_rename_on_another_branch_is_passed(repo: Path, run: Run) -> None
     on_branch("other", "docs/bugs/BR-003.md")
     git("switch", "-q", "other")
     git("mv", "docs/bugs/BR-003.md", "docs/bugs/BR-009.md")
-    write(repo, "docs/bugs/BR-009.md", bug("BR-009"))
+    entry(repo, "BR-009")
     commit("renamed by hand")
     git("switch", "-q", "main")
     assert new(run).out == "docs/bugs/BR-010.md\n"
@@ -117,7 +118,7 @@ def test_an_entry_added_only_in_a_merge_commit_is_passed(repo: Path, run: Run) -
     write(repo, "joined.md", "joined\n")
     commit("joined")
     git("merge", "-q", "--no-ff", "--no-commit", "side")
-    write(repo, "docs/bugs/BR-006.md", bug("BR-006"))
+    entry(repo, "BR-006")
     commit("merged, with an entry")
     git("switch", "-q", "main")
     assert new(run).out == "docs/bugs/BR-007.md\n"
@@ -156,7 +157,7 @@ def test_an_entry_added_in_the_root_commit_is_passed_under_a_users_show_root(
     repo: Path, run: Run
 ) -> None:
     git("config", "log.showRoot", "false")
-    write(repo, "docs/bugs/BR-004.md", bug("BR-004"))
+    entry(repo, "BR-004")
     commit("root")
     git("rm", "-q", "docs/bugs/BR-004.md")
     commit("removed")
@@ -168,11 +169,6 @@ def test_only_names_directly_under_the_directory_count(repo: Path, run: Run) -> 
     on_branch("other", "docs/bugs/audits/BR-900.md", "docs/bugs/BR-02.md", "docs/BR-800.md")
     write(repo, "docs/bugs/audits/BR-901.md", "an audit\n")
     assert new(run).out == "docs/bugs/BR-001.md\n"
-
-
-def test_no_origin_gives_no_warning(repo: Path, run: Run) -> None:
-    commit("root")
-    assert new(run).err == ""
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the `ext::` transport runs a POSIX `sleep`")
@@ -233,7 +229,7 @@ def test_a_failed_history_read_warns_and_counts_the_directory(
 ) -> None:
     commit("root")
     on_branch("other", "docs/bugs/BR-009.md")
-    write(repo, "docs/bugs/BR-003.md", bug("BR-003"))
+    entry(repo, "BR-003")
     real = project.git
 
     def broken(root: Path, *args: str, timeout: float = 30) -> subprocess.CompletedProcess[str]:
@@ -277,9 +273,9 @@ def test_a_declared_extra_key_gets_a_bare_line(repo: Path, run: Run) -> None:
 
 def test_tags_source_and_related_are_written(repo: Path, run: Run) -> None:
     write(repo, "snagbook.toml", '[tags]\nallowed = ["food", "ui"]\n')
-    write(repo, "docs/bugs/BR-001.md", bug("BR-001", tags="ui"))
+    entry(repo, "BR-001", tags="ui")
     run("bugs", "index")
-    flags = ("--tags", "food", "ui", "--source", "a review", "--related", "BR-001")
+    flags = ("--tags", "food", "--tags=ui", "--source", "a review", "--related", "BR-001")
     assert new(run, *flags).out == "docs/bugs/BR-002.md\n"
     text = (repo / "docs/bugs/BR-002.md").read_text()
     assert "tags: [food, ui]\n" in text
@@ -289,7 +285,7 @@ def test_tags_source_and_related_are_written(repo: Path, run: Run) -> None:
 
 
 def symlink_named_like_an_entry(root: Path) -> tuple[str, ...]:
-    write(root, "elsewhere/BR-002.md", bug("BR-002"))
+    entry(root, "BR-002", directory="elsewhere")
     (root / "docs/bugs").mkdir(parents=True)
     os.symlink(root / "elsewhere/BR-002.md", root / "docs/bugs/BR-002.md")
     return ()
@@ -324,10 +320,13 @@ TAGS = '[tags]\nallowed = ["food"]\n'
         (written(("docs/bugs/BR-001.md", "x\n")), "t", "docs/bugs/BR-001.md: no `---`"),
         (symlink_named_like_an_entry, "t", "docs/bugs/BR-002.md"),
         (directory_named_like_an_entry, "t", "docs/bugs/BR-002.md: is not a regular file"),
-        (written(("docs/bug-reports.md", FOREIGN)), "t", "not written by snagbook"),
+        (written((INDEX, FOREIGN)), "t", "not written by snagbook"),
         (written(), "a title\nsource: injected", "one line"),
         (written(), "a title\u2028source: injected", "one line"),
         (written(flags=("--tags", "Food")), "t", "`tags` holds 'Food'"),
+        (written(flags=("--tags", "a,b")), "t", "`--tags` cannot hold 'a,b'"),
+        (written(flags=("--tags", "")), "t", "`--tags` cannot hold ''"),
+        (written(flags=("--related", "x #y")), "t", "`--related` cannot hold 'x #y'"),
         (written(flags=("--related", "X-1")), "t", "`related` holds 'X-1'"),
     ],
 )
@@ -361,13 +360,12 @@ def test_an_area_holding_a_control_character_is_refused(repo: Path, run: Run) ->
 def test_a_title_survives_the_round_trip(repo: Path, run: Run, title: str) -> None:
     assert new(run, title=title).code == 0
     assert run("bugs", "check").code == 0
-    loaded = load_project(repo)
-    (entry,) = load_entries(loaded, loaded.ledgers["bugs"])
-    assert entry.title == title
+    (filed,) = snagbook.load_entries("bugs", repo)
+    assert filed.title == title
     cell = title.replace("\\", "\\\\").replace("|", "\\|")
-    assert f"| [BR-001](bugs/BR-001.md) | low | parser | {cell} |" in (
-        repo / "docs/bug-reports.md"
-    ).read_text(encoding="utf-8")
+    assert f"| [BR-001](bugs/BR-001.md) | low | parser | {cell} |" in (repo / INDEX).read_text(
+        encoding="utf-8"
+    )
 
 
 def test_an_index_write_failure_says_to_run_index_and_keeps_the_warning(

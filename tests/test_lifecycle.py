@@ -1,30 +1,27 @@
-"""Uninstalling the tool: what it leaves behind, the one lifecycle row no other test can redden.
+"""Uninstalling the tool: after `new`, `index` and `check`, the entry file and the index are the
+only files added, plain text that reads without the tool; `.git` gains nothing and `HOME` stays
+empty.
 
 snagbook:fixtures: the identifiers below are sample data, not entries of any ledger.
 """
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-from conftest import INDEX, Run, git
+from conftest import INDEX, Run, commit
 
 NEW = ("bugs", "new", "a later bug", "--severity", "low", "--area", "parser", "--no-fetch")
 
 
 def everything_under(top: Path) -> set[str]:
-    return {
-        os.path.relpath(os.path.join(folder, name), top).replace(os.sep, "/")
-        for folder, dirs, files in os.walk(top)
-        for name in (*dirs, *files)
-    }
+    return {path.relative_to(top).as_posix() for path in top.rglob("*")}
 
 
 def test_uninstall_leaves_plain_files_and_no_state_anywhere_else(
     repo: Path, run: Run, tmp_path: Path
 ) -> None:
-    git("commit", "-q", "--allow-empty", "-m", "first")
+    commit("first")
     git_config = (repo / ".git/config").read_bytes()
     before = everything_under(tmp_path)
     assert run(*NEW).code == 0

@@ -35,7 +35,7 @@ def ids(result: Result) -> list[str]:
         ("src/a", "src/a", True),
         ("src/a", "src/ab", False),
         ("src/ab", "src/a", False),
-        ("src/a", ".", False),
+        ("src/a", ".", True),
     ],
 )
 def test_touching_overlaps_by_whole_components(
@@ -55,8 +55,9 @@ def test_touching_reads_a_relative_argument_from_the_working_directory(
     assert ids(run("debt", "touching", "../src/a.py")) == ["TD-001"]
 
 
-def test_touching_refuses_a_path_outside_the_root(repo: Path, run: Run) -> None:
+def test_touching_refuses_a_path_outside_the_root_and_an_empty_one(repo: Path, run: Run) -> None:
     refused(run("debt", "touching", "../elsewhere.py"), "outside")
+    refused(run("debt", "touching", ""), "'' names no path")
 
 
 def test_touching_lists_live_debt_as_the_index_orders_it(repo: Path, run: Run) -> None:

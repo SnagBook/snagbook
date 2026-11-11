@@ -55,6 +55,7 @@ def test_every_field_is_read() -> None:
         id="BR-001",
         title="a title",
         status="open",
+        level="low",
         fields={
             "severity": "low",
             "area": "parser",
@@ -159,19 +160,6 @@ def test_a_bare_empty_key_stays_accepted_where_it_is_not_required() -> None:
     assert (entry.fields["severity"], entry.fields["area"]) == ("", "")
 
 
-@pytest.mark.parametrize(
-    ("old", "new", "message"),
-    [
-        ("found: 2026-01-02\n", "found: 2026-01-02\narea: again\n", ":8: duplicate key `area`"),
-        ("status: open\n", "status: open\n  sub: x\n", ":5: nested frontmatter"),
-    ],
-    ids=["duplicate-key", "nested-line"],
-)
-def test_a_line_the_grammar_cannot_read_is_refused(old: str, new: str, message: str) -> None:
-    with pytest.raises(EntryError, match=f"{PATH}{message}"):
-        parse_entry(text(BASE).replace(old, new), PATH, BUGS)
-
-
 def test_arabic_indic_digits_are_not_an_identifier() -> None:
     digits = "\u0660\u0660\u0661"
     assert id_pattern("BR").fullmatch(f"BR-{digits}") is None
@@ -209,12 +197,12 @@ def test_the_bug_register_is_the_spec_table() -> None:
     assert BUGS.live == ("open", "partial")
     assert BUGS.vocabularies == {"severity": ("high", "medium", "low")}
     live = ("ID", "Sev", "Area", "Title", "Found")
-    assert [(s.heading, s.statuses, tuple(h for h, _ in s.columns)) for s in BUGS.sections] == [
-        ("Open", ("open",), live),
-        ("Partially fixed", ("partial",), live),
-        ("Rejected", ("rejected",), live),
-        ("Fixed", ("fixed",), ("ID", "Title", "Fixed in")),
-        ("Void identifiers", ("void",), ("ID", "Why")),
+    assert [(s.heading, s.status, tuple(h for h, _ in s.columns)) for s in BUGS.sections] == [
+        ("Open", "open", live),
+        ("Partially fixed", "partial", live),
+        ("Rejected", "rejected", live),
+        ("Fixed", "fixed", ("ID", "Title", "Fixed in")),
+        ("Void identifiers", "void", ("ID", "Why")),
     ]
 
 

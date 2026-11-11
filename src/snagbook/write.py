@@ -13,7 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 
-from snagbook.grammar import field_line, holds_control, list_line
+from snagbook.grammar import EntryError, bare_list, field_line, holds_control, list_line
 from snagbook.index import index_text, refuse_destruction, regenerate
 from snagbook.project import (
     GitTimeout,
@@ -23,14 +23,15 @@ from snagbook.project import (
     Unfinished,
     contained,
     entry_paths,
+    entry_shape,
     git,
     load_entries,
     read_text,
     remove_within,
     write_within,
 )
-from snagbook.registers import DIGITS, Register, format_id, id_pattern, parse_entry
-from snagbook.scan import files_naming, marked
+from snagbook.registers import Register, format_id, id_pattern, parse_entry
+from snagbook.scan import files_naming
 
 FETCH_TIMEOUT = 10
 _FIXED = {"identifier", "today", "title"}
@@ -107,9 +108,7 @@ def allocate(project: Project, ledger: Ledger, *, fetch: bool) -> tuple[int, str
         )
     else:
         names.extend(log.stdout.split("\0"))
-    prefix = ledger.register.prefix
-    shape = re.compile(rf"{re.escape(ledger.directory)}/{prefix}-({DIGITS})\.md")
-    numbers = [int(found[1]) for found in map(shape.fullmatch, names) if found]
+    numbers = [int(found[1]) for found in map(entry_shape(ledger).fullmatch, names) if found]
     return max(numbers, default=0) + 1, "; ".join(filter(None, warnings)) or None
 
 
@@ -128,12 +127,29 @@ def _claim(
             number += 1
 
 
+def flag(key: str) -> str:
+    """The option `new` takes `key` by."""
+    return f"--{key.replace('_', '-')}"
+
+
 def _one_line(value: str, name: str) -> None:
     if holds_control(value):
         raise Refusal(f"{name} must be one line with no control characters")
 
 
-def file_entry(  # noqa: PLR0913 - the interface Task 8 and the CLI share
+def _one_item(item: str, key: str) -> None:
+    """Refuse what a list would not read back as this one item: a list is written bare, so a
+    comma makes two of it, and an empty one makes none."""
+    _one_line(item, f"`{flag(key)}`")
+    try:
+        whole = bare_list(f"[{item}]", key, "") == (item,)
+    except EntryError:
+        whole = False
+    if not whole:
+        raise Refusal(f"`{flag(key)}` cannot hold {item!r}: a list holds each item bare")
+
+
+def file_entry(  # noqa: PLR0913 - one argument per thing `new` is told
     project: Project,
     ledger: Ledger,
     title: str,
@@ -142,23 +158,23 @@ def file_entry(  # noqa: PLR0913 - the interface Task 8 and the CLI share
     *,
     fetch: bool,
 ) -> Filed:
-    """File a new entry and regenerate the index. Every refusal comes before the first write."""
+    """File a new entry and regenerate the index: `values` and `lists` hold every key
+    `template_keys` names. Every refusal comes before the first write."""
     register = ledger.register
     _one_line(title, "the title")
     for key, value in values.items():
-        _one_line(value, f"`--{key.replace('_', '-')}`")
+        _one_line(value, f"`{flag(key)}`")
     for key, items in lists.items():
         for item in items:
-            _one_line(item, f"`--{key.replace('_', '-')}`")
+            _one_item(item, key)
     allowed = project.allowed_tags
-    unknown = [tag for tag in lists.get("tags", ()) if allowed is not None and tag not in allowed]
+    unknown = [tag for tag in lists["tags"] if allowed is not None and tag not in allowed]
     if unknown:
         raise Refusal(f"tag {unknown[0]!r} is not in `tags.allowed`")
     refuse_destruction(project, ledger)
     load_entries(project, ledger)
-    scalars, listed = template_keys(register)
-    lines = {key: field_line(key, values.get(key, "")) for key in scalars}
-    lines.update((key, list_line(key, tuple(lists.get(key, ())))) for key in listed)
+    lines = {key: field_line(key, value) for key, value in values.items()}
+    lines.update((key, list_line(key, items)) for key, items in lists.items())
     extra = "".join(f"\n{key}:" for key in ledger.extra_keys)
     number, warning = allocate(project, ledger, fetch=fetch)
 
@@ -191,18 +207,16 @@ def _word(identifier: str) -> re.Pattern[bytes]:
     return re.compile(rb"(?<![A-Za-z0-9_])" + re.escape(identifier.encode()) + rb"(?![A-Za-z0-9_])")
 
 
-def _sweep(project: Project, ledger: Ledger, old: str, new: str) -> tuple[tuple[str, str], ...]:
-    """`old` to `new` as a word, on bytes, in every file git's search names, except marked files,
-    the index, and `OLD.md`, told by identity: a filesystem that folds case spells one file two
-    ways. `NEW.md` needs no skip: it holds no word `old`, so the search does not name it."""
-    skip = marked(project) | {ledger.index}
-    named, unread = files_naming(project, old)
-    unswept = [("git grep", line) for line in unread]
+def _sweep(
+    project: Project, ledger: Ledger, old: str, new: str, named: list[str]
+) -> list[tuple[str, str]]:
+    """`old` to `new` as a word, on bytes, in every file of `named` but `OLD.md`, told by
+    identity: a filesystem that folds case spells one file two ways. (path, why) per file it
+    could not rewrite."""
+    unswept = []
     source = os.lstat(contained(project.root, f"{ledger.directory}/{old}.md"))
     word = _word(old)
     for name in named:
-        if name in skip:
-            continue
         try:
             path = contained(project.root, name)
             if os.path.samestat(os.lstat(path), source):
@@ -212,14 +226,13 @@ def _sweep(project: Project, ledger: Ledger, old: str, new: str) -> tuple[tuple[
             unswept.append((name, str(error)))
         except OSError as error:
             unswept.append((name, error.strerror or type(error).__name__))
-    return tuple(unswept)
+    return unswept
 
 
 def _gone(project: Project, ledger: Ledger, old: str) -> Moved:
     """No `OLD.md`: a finished or never-started move, unless a file still mentions `old`. The
     index is not a mention: a run killed before its last write leaves it listing `old`."""
-    skip = marked(project) | {ledger.index}
-    mentioning = [name for name in files_naming(project, old)[0] if name not in skip]
+    mentioning = files_naming(project, ledger, old)[0]
     if mentioning:
         raise Refusal(
             f"{ledger.directory}/{old}.md does not exist and {mentioning[0]} still mentions "
@@ -246,6 +259,9 @@ def renumber(project: Project, ledger: Ledger, old: str, *, fetch: bool) -> Move
     try:
         if source is None:
             return _gone(project, ledger, old)
+        # Searched before the first write, so a search that fails refuses with nothing written;
+        # `NEW.md` will hold no word `old`, so the search would not name it afterwards either.
+        named, unread = files_naming(project, ledger, old)
         data = read_text(project.root, source.path, raw=True).encode("utf-8")
         word = _word(old)
         twins = [
@@ -261,7 +277,10 @@ def renumber(project: Project, ledger: Ledger, old: str, *, fetch: bool) -> Move
         else:
             number, warning = allocate(project, ledger, fetch=fetch)
             new, _ = _claim(project, ledger, number, lambda name, _: word.sub(name.encode(), data))
-        unswept = _sweep(project, ledger, old, new)
+        unswept = (
+            *(("git grep", line) for line in unread),
+            *_sweep(project, ledger, old, new, named),
+        )
         if not unswept:
             remove_within(project.root, source.path)
             regenerate(project, ledger, old)

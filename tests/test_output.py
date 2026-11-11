@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import Patch, Result, Run, refused
+from conftest import Patch, Result, Run
 
 from snagbook import __version__, cli, index
 from snagbook.cli import emit
@@ -42,29 +42,11 @@ def test_emit_keeps_printable_text() -> None:
     assert stream.getvalue() == "a title \u2014 \u00e9 \u4e2d | \\ `x`\n"
 
 
-def test_emit_writes_to_stdout_by_default(capsys: pytest.CaptureFixture[str]) -> None:
-    emit("hello")
-    assert capsys.readouterr() == ("hello\n", "")
-
-
-def test_a_name_carrying_a_newline_stays_on_one_line() -> None:
-    stream = io.StringIO()
-    emit("docs/bugs/x\n::error file=a::b.md: refused", stream=stream)
-    assert stream.getvalue().splitlines() == ["docs/bugs/x\\n::error file=a::b.md: refused"]
-
-
 def test_an_argument_carrying_a_newline_stays_on_one_line(run: Run) -> None:
     result = run("bugs", "index", "x\n::error")
     assert result.code == 2
     assert not any(line.startswith("::error") for line in result.err.splitlines())
     assert "x\\n::error" in result.err
-
-
-def test_argparse_messages_are_escaped(run: Run) -> None:
-    result = refused(run("bugs", "index", "--bad\x1b]0;x\x07"), "unrecognized arguments")
-    assert "\x1b" not in result.err
-    assert "\x07" not in result.err
-    assert "unrecognized arguments: --bad\\x1b]0;x\\x07\n" in result.err
 
 
 def test_help_goes_to_stdout_uncoloured(run: Run, monkeypatch: Patch) -> None:

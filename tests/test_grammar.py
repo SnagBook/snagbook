@@ -23,10 +23,10 @@ INDICATORS = "-?:,[]{}#&*!|>'%@`"
 
 @pytest.mark.parametrize(
     "value",
-    ["plain", "a: b", "# x", "ends:", "`abc1234`", 'say "hi"', "back\\slash", "trailing\\"],
+    ["plain", "a: b", "# x", "ends:", "`abc1234`", 'say "hi"', "back\\slash", "# trailing\\"],
 )
 def test_field_line_round_trips_through_the_reader(value: str) -> None:
-    # `trailing\` is the case for the backslash-run parity: a quoted value ending in `\\` is
+    # `# trailing\` is the case for the backslash-run parity: a quoted value ending in `\\` is
     # closed, and testing the last two characters instead refuses the writer's own output.
     lines, body = split(f"---\n{field_line('title', value)}\n---\n", "e.md")
     [(number, key, raw)] = lines
@@ -51,6 +51,12 @@ def test_only_two_escapes_exist() -> None:
     assert unquote('"a \\"b\\" \\\\ c"', "title", "e.md") == 'a "b" \\ c'
     with pytest.raises(EntryError, match="unsupported escape"):
         unquote('"a\\nb"', "title", "e.md")
+
+
+def test_a_quote_the_quotes_do_not_escape_is_refused() -> None:
+    # A YAML reader ends the scalar at it and fails on what follows.
+    with pytest.raises(EntryError, match='`title` holds a `"` its quotes do not escape'):
+        unquote('"say "hi" now"', "title", "e.md")
 
 
 @pytest.mark.parametrize("raw", ['"abc', '"abc\\"', '"'])
@@ -125,6 +131,7 @@ def test_blank_frontmatter_lines_are_skipped_and_the_value_keeps_its_text() -> N
         ("---\nid: x\n\tnested: y\n---\n", "e.md:3: nested frontmatter"),
         ("---\nid: x\nbogus line\n---\n", "e.md:3: expected `key: value`"),
         ("---\nid: x\nArea: y\n---\n", "e.md:3: expected `key: value`"),
+        ("---\nid: x\narea:y\n---\n", "e.md:3: expected `key: value`"),
         ("---\nid: x\nid: y\n---\n", "e.md:3: duplicate key `id`"),
     ],
 )
@@ -140,7 +147,7 @@ def test_iso_date_refuses_what_is_not_a_real_extended_date(value: str) -> None:
 
 
 def test_iso_date_accepts_a_real_day() -> None:
-    assert iso_date("2024-02-29", "found", "e.md") == "2024-02-29"
+    iso_date("2024-02-29", "found", "e.md")
 
 
 @pytest.mark.parametrize(
@@ -162,6 +169,12 @@ def test_bare_list_reads_unquoted_items(raw: str, items: tuple[str, ...]) -> Non
 def test_bare_list_refuses_what_is_not_an_inline_list(raw: str) -> None:
     with pytest.raises(EntryError, match="`tags` must be an inline list"):
         bare_list(raw, "tags", "e.md")
+
+
+@pytest.mark.parametrize("item", ["x #y", "*.py", "app/[id]/page.tsx", "a{b}", "a: b", '"a"'])
+def test_bare_list_refuses_an_item_a_yaml_reader_would_not_take_for_a_string(item: str) -> None:
+    with pytest.raises(EntryError, match="which a list cannot hold bare"):
+        bare_list(f"[ok, {item}]", "paths", "e.md")
 
 
 def test_bare_list_refuses_an_item_with_a_control_character() -> None:

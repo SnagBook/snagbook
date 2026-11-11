@@ -39,11 +39,12 @@ def format_id(prefix: str, number: int) -> str:
 
 @dataclass(frozen=True)
 class Section:
-    """One index section. `columns` is (heading, key) per column, `id` rendering as the link;
-    `order` names the keys rows sort by before the id, each ranked by its vocabulary."""
+    """One index section, the entries of one status. `columns` is (heading, key) per column,
+    `id` rendering as the link; `order` names the keys rows sort by before the id, each ranked
+    by its vocabulary."""
 
     heading: str
-    statuses: tuple[str, ...]
+    status: str
     columns: tuple[tuple[str, str], ...]
     order: tuple[str, ...] = ()
 
@@ -74,12 +75,14 @@ class Register:
 
 @dataclass(frozen=True)
 class Entry:
-    """One parsed entry. `fields` holds each scalar key besides `id`, `title` and `status`, and
-    `lists` each list, empty when the file leaves it out; `extra` each declared extra key, raw."""
+    """One parsed entry. `level` is the value of the key its register ranks entries by, `fields`
+    each scalar key besides `id`, `title` and `status`, and `lists` each list, empty when the
+    file leaves it out; `extra` holds each declared extra key, raw."""
 
     id: str
     title: str
     status: str
+    level: str
     fields: Mapping[str, str]
     lists: Mapping[str, tuple[str, ...]]
     extra: Mapping[str, str]
@@ -156,6 +159,7 @@ def parse_entry(
         id=identifier,
         title=values.pop("title"),
         status=values.pop("status"),
+        level=values[register.level],
         fields=values,
         lists=_lists(raw, register, path),
         extra=extra,
@@ -164,6 +168,7 @@ def parse_entry(
     )
 
 
+_VOID = Section("Void identifiers", "void", (("ID", "id"), ("Why", "title")))
 _LIVE = (
     ("ID", "id"),
     ("Sev", "severity"),
@@ -224,11 +229,11 @@ BUGS = Register(
     dates=("found",),
     lists=("tags", "related"),
     sections=(
-        Section("Open", ("open",), _LIVE),
-        Section("Partially fixed", ("partial",), _LIVE),
-        Section("Rejected", ("rejected",), _LIVE),
-        Section("Fixed", ("fixed",), (("ID", "id"), ("Title", "title"), ("Fixed in", "fixed_in"))),
-        Section("Void identifiers", ("void",), (("ID", "id"), ("Why", "title"))),
+        Section("Open", "open", _LIVE),
+        Section("Partially fixed", "partial", _LIVE),
+        Section("Rejected", "rejected", _LIVE),
+        Section("Fixed", "fixed", (("ID", "id"), ("Title", "title"), ("Fixed in", "fixed_in"))),
+        _VOID,
     ),
     template=_BUG_TEMPLATE,
     body_labels=(),
@@ -294,7 +299,7 @@ DEBT = Register(
     sections=(
         Section(
             "Open",
-            ("open",),
+            "open",
             (
                 ("ID", "id"),
                 ("Impact", "impact"),
@@ -305,9 +310,9 @@ DEBT = Register(
             ),
             order=("impact", "size"),
         ),
-        Section("Done", ("done",), _CLOSED_DEBT),
-        Section("Dropped", ("dropped",), _CLOSED_DEBT),
-        Section("Void identifiers", ("void",), (("ID", "id"), ("Why", "title"))),
+        Section("Done", "done", _CLOSED_DEBT),
+        Section("Dropped", "dropped", _CLOSED_DEBT),
+        _VOID,
     ),
     template=_DEBT_TEMPLATE,
     # As `new` writes them, the leading bullet included.

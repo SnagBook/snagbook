@@ -15,7 +15,6 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import NamedTuple
 
 _IDENTITY = {
     **{f"GIT_{role}_NAME": "Clean Room" for role in ("AUTHOR", "COMMITTER")},
@@ -60,21 +59,15 @@ def outside_any_checkout() -> None:
     require(inside.returncode != 0, "run this from a directory outside any checkout")
 
 
-class Layout(NamedTuple):
-    register: str
-    prefix: str
-    directory: str
-    index: str
-
-
 def commit(repo: Path, message: str) -> None:
     step(repo, "git", "add", "-A")
     step(repo, "git", "commit", "--quiet", "-m", message)
 
 
-def lifecycle(repo: Path, layout: Layout, new: list[str]) -> None:
+def lifecycle(repo: Path, layout: tuple[str, str, str, str], new: list[str]) -> None:
     """What the two registers share: `new`, `check`, `index`, `renumber`, then a branch deleting
-    an entry and a red `--base`. `new` is the arguments of one entry, after its title."""
+    an entry and a red `--base`. `layout` is the register's name, prefix, directory and index;
+    `new` is the arguments of one entry, after its title."""
 
     register, prefix, directory, index = layout
 
@@ -135,11 +128,11 @@ def walk(repo: Path) -> None:
     commit(repo, "a source file")
 
     bug = ["--severity", "low", "--area", "parser", "--tags", "alpha"]
-    lifecycle(repo, Layout("bugs", "BR", "docs/bugs", "docs/bug-reports.md"), bug)
+    lifecycle(repo, ("bugs", "BR", "docs/bugs", "docs/bug-reports.md"), bug)
 
     debt = ["--category", "dup", "--area", "parser", "--impact", "high", "--size", "S"]
     debt += ["--gate", "touch", "--paths", "src/app.py", "--tags", "alpha", "beta"]
-    lifecycle(repo, Layout("debt", "TD", "docs/debt", "docs/tech-debt.md"), debt)
+    lifecycle(repo, ("debt", "TD", "docs/debt", "docs/tech-debt.md"), debt)
 
     def query(*argv: str) -> str:
         return step(repo, "snagbook", *argv)

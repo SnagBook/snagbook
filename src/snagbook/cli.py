@@ -9,7 +9,6 @@ import json
 import sys
 import unicodedata
 from collections.abc import Callable, Sequence
-from pathlib import Path
 from typing import Any, NoReturn, TextIO
 
 from snagbook import __version__, check, index, query, write
@@ -118,7 +117,7 @@ def _emit_entries(entries: list[Entry], *, as_json: bool) -> None:
         rows = [
             {
                 "id": entry.id,
-                "level": query.level(entry),
+                "level": entry.level,
                 "area": entry.fields["area"],
                 "title": entry.title,
                 "status": entry.status,
@@ -130,12 +129,12 @@ def _emit_entries(entries: list[Entry], *, as_json: bool) -> None:
         emit(json.dumps(rows))
     else:
         for entry in entries:
-            emit(f"{entry.id}  {query.level(entry)}  {entry.fields['area']}  {entry.title}")
+            emit(f"{entry.id}  {entry.level}  {entry.fields['area']}  {entry.title}")
 
 
 def _touching(project: Project, args: argparse.Namespace) -> int:
     ledger = project.ledgers[args.register]
-    entries = query.touching(project, ledger, args.paths, Path.cwd())
+    entries = query.touching(project, ledger, args.paths)
     _emit_entries(entries, as_json=args.json)
     return 0
 
@@ -162,9 +161,10 @@ def _add_new(commands: Any, register: Register) -> None:
     for key in scalars:
         required = key in register.required_unless_void
         choices = register.vocabularies.get(key)
-        filer.add_argument(f"--{key.replace('_', '-')}", required=required, choices=choices)
+        filer.add_argument(write.flag(key), required=required, choices=choices)
     for key in listed:
-        filer.add_argument(f"--{key.replace('_', '-')}", nargs="+", metavar=key.upper())
+        # `extend`: `--paths=a --paths=b` is the spelling that takes an item starting with `-`.
+        filer.add_argument(write.flag(key), nargs="+", action="extend", metavar=key.upper())
     filer.add_argument("--no-fetch", action="store_true", help="do not fetch origin first")
     filer.set_defaults(handler=_new)
 
@@ -216,7 +216,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except Unfinished as error:
         emit(f"snagbook: {error}", stream=sys.stderr)
         return 1
-    except (Refusal, EntryError) as error:
+    except (Refusal, EntryError, OSError) as error:
+        # An `OSError` here is the machine's: a full disk, a read-only directory.
         emit(f"snagbook: {error}", stream=sys.stderr)
         return 2
     except Exception as error:

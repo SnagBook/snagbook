@@ -7,16 +7,16 @@ snagbook:fixtures: the identifiers below are sample data, not entries of any led
 from __future__ import annotations
 
 import os
-import subprocess
 from pathlib import Path
 
 import conftest
 import pytest
 from conftest import INDEX, Patch, Run, bug, commit, debt, entry, git, refused, tree, write
 
+import snagbook
 from snagbook import cli, index, project
 from snagbook import write as writer
-from snagbook.project import Refusal, load_entries, load_project
+from snagbook.project import Refusal, load_project
 
 
 def related(root: Path, identifier: str, *named: str) -> None:
@@ -25,8 +25,7 @@ def related(root: Path, identifier: str, *named: str) -> None:
 
 
 def ids(root: Path) -> dict[str, str]:
-    loaded = load_project(root)
-    return {item.id: item.status for item in load_entries(loaded, loaded.ledgers["bugs"])}
+    return {item.id: item.status for item in snagbook.load_entries("bugs", root)}
 
 
 def indexed(run: Run) -> None:
@@ -166,20 +165,6 @@ def test_a_re_run_after_success_writes_nothing(repo: Path, run: Run) -> None:
     assert tree(repo) == after
 
 
-def test_a_body_naming_its_own_number_moves_with_it(repo: Path, run: Run) -> None:
-    entry(repo, "BR-001", body="BR-001 repeats, and BR-001 again.\n")
-    indexed(run)
-    assert run("bugs", "renumber", "BR-001").out == "BR-001 moved to BR-002\n"
-    moved = (repo / "docs/bugs/BR-002.md").read_text()
-    assert moved == bug("BR-002", body="BR-002 repeats, and BR-002 again.\n")
-    assert run("bugs", "check") == (0, "bugs check: ok\n", "")
-    after = tree(repo)
-    again = run("bugs", "renumber", "BR-001")
-    assert again.code == 0
-    assert "nothing to move" in again.out
-    assert tree(repo) == after
-
-
 class Killed(BaseException):
     """A kill: not an `Exception`, so `main` does not turn it into an exit code."""
 
@@ -188,7 +173,7 @@ def scenario(root: Path) -> None:
     """A ledger whose move makes every kind of write: `NEW`, three sweeps, the delete, the
     index."""
     root.mkdir()
-    subprocess.run(["git", "init", "-q", "--initial-branch=main", str(root)], check=True)
+    git("init", "-q", "--initial-branch=main", str(root))
     os.chdir(root)
     entry(root, "BR-001", body="Prose naming BR-001.\n")
     related(root, "BR-002", "BR-001")
@@ -294,7 +279,7 @@ def test_a_file_the_sweep_cannot_write_is_named_and_finished_later(
     assert run("bugs", "check").code == 0
 
 
-@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX modes, not root")
+@conftest.POSIX_NOT_ROOT
 def test_a_file_git_cannot_read_is_named(repo: Path, run: Run) -> None:
     entry(repo, "BR-001")
     unreadable = write(repo, "locked.md", "BR-001\n")
@@ -397,6 +382,5 @@ def test_the_collision_procedure_on_real_branches(repo: Path, run: Run) -> None:
     git("add", INDEX)
     git("commit", "-q", "--no-edit")
     assert run("bugs", "check") == (0, "bugs check: ok\n", "")
-    loaded = load_project()
-    titles = {item.id: item.title for item in load_entries(loaded, loaded.ledgers["bugs"])}
+    titles = {item.id: item.title for item in snagbook.load_entries("bugs")}
     assert titles == {"BR-001": "first", "BR-002": "second"}

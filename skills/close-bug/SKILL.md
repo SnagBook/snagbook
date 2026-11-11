@@ -1,6 +1,6 @@
 ---
 name: close-bug
-description: Close a bug ledger entry correctly — status, a quoted fixed_in, a Fix section, the index, and the check that catches a half-closed entry — and repair a merge that conflicts on the ledger. Use when marking an entry fixed, partial or rejected, or when two branches collide in it.
+description: Close a bug ledger entry correctly — status, a quoted fixed_in, a Fix section, the index, and the check that catches an index left behind — and repair a merge that conflicts on the ledger. Use when marking an entry fixed, partial or rejected, or when two branches collide in it.
 license: MIT
 ---
 
@@ -29,8 +29,8 @@ suggested fix is a hypothesis, not a task.
 **The index conflicts.** Two branches that each file or close an entry conflict there as a matter
 of course. Do not resolve it by hand: run `snagbook bugs index`, which replaces the markers with
 the body the entry files render, then `git add` the index and commit. If it refuses, exit 2, it is
-naming a line below the header that it did not write; that line may be the only record of a bug,
-so recover it before regenerating.
+naming an entry file that does not parse, to repair first, or a line below the header that it did
+not write; that line may be the only record of a bug, so recover it before regenerating.
 
 **A number claimed by two branches.** Both branches added `BR-nnn.md`, the entry file has markers
 in its frontmatter and does not parse, and no sweep could tell the two entries' mentions apart.
@@ -45,7 +45,7 @@ branch dangles until swept. So, on the branch that must yield, with `OLD` the cl
 IFS= read -r old <<'NUMBER'
 <the claimed number>
 NUMBER
-snagbook bugs renumber "$old"
+snagbook bugs renumber -- "$old"
 ```
 
    On this branch every mention of `OLD` is this entry's, so the sweep is exact, and the command

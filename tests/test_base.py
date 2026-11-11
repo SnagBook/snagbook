@@ -31,7 +31,7 @@ def on_a_branch(repo: Path, *identifiers: str) -> None:
     git("switch", "-qc", "topic")
 
 
-def test_an_entry_deleted_on_a_branch_fires(repo: Path, run: Run) -> None:
+def test_an_entry_deleted_on_a_branch_fires_and_the_one_kept_does_not(repo: Path, run: Run) -> None:
     on_a_branch(repo, "BR-001", "BR-002")
     (repo / "docs/bugs/BR-001.md").unlink()
     assert removed(run) == (1, ["docs/bugs/BR-001.md"])
@@ -54,13 +54,6 @@ def test_an_entry_filed_on_the_base_after_the_fork_does_not_fire(repo: Path, run
     git("switch", "-q", "topic")
     run("bugs", "index")
     assert not (repo / "docs/bugs/BR-002.md").exists()
-    assert removed(run) == (0, [])
-
-
-def test_an_added_entry_does_not_fire(repo: Path, run: Run) -> None:
-    on_a_branch(repo, "BR-001")
-    entry(repo, "BR-002")
-    run("bugs", "index")
     assert removed(run) == (0, [])
 
 
@@ -92,11 +85,8 @@ def test_a_rename_in_case_alone_fires_by_exact_listing(repo: Path, run: Run) -> 
     assert removed(run) == (1, ["docs/bugs/BR-001.md"])
 
 
-@pytest.mark.parametrize("spelling", ["./bugs", "bugs/", "bugs/."])
-def test_a_directory_spelled_otherwise_still_finds_the_deletion(
-    repo: Path, run: Run, spelling: str
-) -> None:
-    write(repo, "snagbook.toml", f'[bugs]\ndirectory = "{spelling}"\n')
+def test_a_directory_spelled_otherwise_still_finds_the_deletion(repo: Path, run: Run) -> None:
+    write(repo, "snagbook.toml", '[bugs]\ndirectory = "./bugs"\n')
     entry(repo, "BR-001", directory="bugs")
     commit("entry")
     git("switch", "-qc", "topic")

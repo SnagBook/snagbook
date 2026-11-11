@@ -38,7 +38,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
@@ -58,7 +57,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
         with:
           enable-cache: true
@@ -93,8 +91,8 @@ jobs:
           claude() { npx --yes @anthropic-ai/claude-code@2.1.305 "$@"; }
           claude plugin validate .claude-plugin/plugin.json --strict
           claude plugin validate .claude-plugin/marketplace.json --strict
-          # Not --strict here while the plugin has no icon, a publication item and the one
-          # warning this profile raises; any error still fails it.
+          # Not --strict here: the plugin has no icon, the one warning this profile raises; any
+          # error still fails it.
           claude plugin validate . --profile directory
           claude plugin marketplace add ./
           claude plugin install snagbook@snagbook

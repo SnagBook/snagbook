@@ -6,19 +6,23 @@ snagbook:fixtures: the identifiers below are sample data, not entries of any led
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import pytest
-from conftest import Run, bug, git, write
+from conftest import POSIX_NOT_ROOT, POSIX_ONLY, Run, entry, git, write
 
 from snagbook.project import Refusal, load_project
-from snagbook.registers import BUGS
 from snagbook.scan import FIXTURE_MARKER, files_naming, marked, mentions
 
 
-def found(root: Path, skip: frozenset[str] = frozenset()) -> dict[str, list[tuple[str, int]]]:
-    return mentions(load_project(root), BUGS, skip=skip)
+def found(root: Path) -> dict[str, list[tuple[str, int]]]:
+    project = load_project(root)
+    return mentions(project, project.ledgers["bugs"])
+
+
+def naming(root: Path, identifier: str) -> tuple[list[str], list[str]]:
+    project = load_project(root)
+    return files_naming(project, project.ledgers["bugs"], identifier)
 
 
 def test_tracked_and_untracked_files_are_found_and_ignored_ones_are_not(repo: Path) -> None:
@@ -58,11 +62,16 @@ def test_a_repository_with_no_commits_is_searched(repo: Path) -> None:
     assert found(repo) == {"BR-001": [("a.md", 1)]}
 
 
-def test_a_subproject_sees_only_itself_by_its_own_paths(repo: Path) -> None:
+def test_a_project_and_one_nested_in_it_see_only_themselves(repo: Path) -> None:
     write(repo, "outside.md", "BR-001\n")
     write(repo, "sub/snagbook.toml", "")
-    write(repo, "sub/deep/inside.md", "BR-002\n")
-    assert found(repo / "sub") == {"BR-002": [("deep/inside.md", 1)]}
+    write(repo, "sub/deep/inside.md", "BR-001 BR-002\n")
+    assert found(repo / "sub") == {
+        "BR-001": [("deep/inside.md", 1)],
+        "BR-002": [("deep/inside.md", 1)],
+    }
+    assert found(repo) == {"BR-001": [("outside.md", 1)]}
+    assert naming(repo, "BR-001") == (["outside.md"], [])
 
 
 def test_a_users_grep_and_colour_config_changes_nothing(repo: Path) -> None:
@@ -71,12 +80,11 @@ def test_a_users_grep_and_colour_config_changes_nothing(repo: Path) -> None:
     write(repo, "sub/b.md", f"{FIXTURE_MARKER}\n")
     for key, value in (("grep.fullName", "true"), ("grep.column", "true"), ("color.ui", "always")):
         git("config", key, value)
-    project = load_project(repo / "sub")
-    assert mentions(project, BUGS, skip=frozenset()) == {"BR-001": [("a.md", 1)]}
-    assert marked(project) == {"b.md"}
+    assert found(repo / "sub") == {"BR-001": [("a.md", 1)]}
+    assert marked(load_project(repo / "sub")) == {"b.md"}
 
 
-@pytest.mark.skipif(os.name == "nt", reason="Windows names cannot hold a newline")
+@POSIX_ONLY
 def test_a_name_with_a_newline_or_non_ascii_survives(repo: Path) -> None:
     write(repo, "caf\u00e9\nline.md", "BR-001\n")
     assert found(repo) == {"BR-001": [("caf\u00e9\nline.md", 1)]}
@@ -91,10 +99,11 @@ def test_no_match_is_an_empty_result(repo: Path) -> None:
 def test_a_git_failure_is_a_refusal(repo: Path) -> None:
     project = load_project(repo)
     write(repo, ".git/config", "[core\n")
+    ledger = project.ledgers["bugs"]
     for call in (
-        lambda: mentions(project, BUGS, skip=frozenset()),
+        lambda: mentions(project, ledger),
         lambda: marked(project),
-        lambda: files_naming(project, "BR-001"),
+        lambda: files_naming(project, ledger, "BR-001"),
     ):
         with pytest.raises(Refusal, match="git grep"):
             call()
@@ -107,24 +116,26 @@ def test_a_file_holding_the_marker_anywhere_is_marked(repo: Path) -> None:
     assert marked(load_project(repo)) == {"far.md", "names-it.md"}
 
 
-def test_skip_leaves_a_file_out(repo: Path) -> None:
-    write(repo, "a.md", "BR-001\n")
+def test_a_marked_file_and_the_index_are_left_out(repo: Path) -> None:
+    write(repo, "sample.md", f"{FIXTURE_MARKER} BR-001\n")
+    write(repo, "docs/bug-reports.md", "BR-001\n")
     write(repo, "b.md", "BR-001\n")
-    assert found(repo, frozenset({"a.md"})) == {"BR-001": [("b.md", 1)]}
+    assert found(repo) == {"BR-001": [("b.md", 1)]}
+    assert naming(repo, "BR-001") == (["b.md"], [])
 
 
 def test_files_naming_names_each_file_once_by_whole_word(repo: Path) -> None:
     write(repo, "a.md", "BR-001 and BR-001\n")
     write(repo, "b.md", "BR-0010 XBR-001\n")
     write(repo, "c.md", "BR-001\n")
-    assert files_naming(load_project(repo), "BR-001") == (["a.md", "c.md"], [])
+    assert naming(repo, "BR-001") == (["a.md", "c.md"], [])
 
 
-@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="POSIX modes, not root")
+@POSIX_NOT_ROOT
 def test_files_naming_returns_what_git_says_of_an_unreadable_file(repo: Path) -> None:
     write(repo, "a.md", "BR-001\n")
     write(repo, "locked.md", "BR-001\n").chmod(0)
-    paths, errors = files_naming(load_project(repo), "BR-001")
+    paths, errors = naming(repo, "BR-001")
     assert paths == ["a.md"]
     assert errors
     assert all("locked.md" in line for line in errors)
@@ -132,8 +143,8 @@ def test_files_naming_returns_what_git_says_of_an_unreadable_file(repo: Path) ->
 
 def test_a_symlink_or_a_directory_named_like_an_entry_is_unreadable(repo: Path, run: Run) -> None:
     # The link's target is a valid entry: had it been followed, there would be no finding.
-    write(repo, "elsewhere/BR-002.md", bug("BR-002"))
-    write(repo, "docs/bugs/BR-001.md", bug("BR-001"))
+    entry(repo, "BR-002", directory="elsewhere")
+    entry(repo, "BR-001")
     (repo / "docs/bugs/BR-002.md").symlink_to(repo / "elsewhere/BR-002.md")
     (repo / "docs/bugs/BR-003.md").mkdir()
     result = run("bugs", "check", "--json")

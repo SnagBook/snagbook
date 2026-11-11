@@ -4,6 +4,7 @@ called in-process so coverage counts it."""
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -23,6 +24,9 @@ HEADER = (
     "files, not this one._\n\n"
 )
 POSIX_ONLY = pytest.mark.skipif(os.name == "nt", reason="POSIX modes, FIFOs and file names")
+POSIX_NOT_ROOT = pytest.mark.skipif(
+    os.name == "nt" or os.geteuid() == 0, reason="POSIX modes, not root"
+)
 
 
 class Result(NamedTuple):
@@ -144,28 +148,45 @@ def entry(
     write(root, f"{directory}/{identifier}.md", bug(identifier, status, **fields))
 
 
+@pytest.fixture(scope="session")
+def empty_repo(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """An empty repository on `main`, made once for `repo` to copy, under the isolation `repo`
+    gives every test: its own `HOME`, no global or system git config."""
+    base = tmp_path_factory.mktemp("empty")
+    home = base / "home"
+    home.mkdir()
+    env = {
+        **os.environ,
+        "HOME": str(home),
+        "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_NOSYSTEM": "1",
+    }
+    root = base / "repo"
+    subprocess.run(["git", "init", "-q", "--initial-branch=main", str(root)], env=env, check=True)
+    return root
+
+
 @pytest.fixture
-def repo(tmp_path: Path, monkeypatch: Patch) -> Path:
+def repo(tmp_path: Path, monkeypatch: Patch, empty_repo: Path) -> Path:
     """A fresh repository on `main`, the working directory inside it. `HOME` is private and no
     global or system git config is read, so nothing on the machine running the tests reaches
     git; the identity comes from the environment."""
     home = tmp_path / "home"
     home.mkdir()
     root = tmp_path / "repo"
-    root.mkdir()
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     for role in ("AUTHOR", "COMMITTER"):
         monkeypatch.setenv(f"GIT_{role}_NAME", "Test")
         monkeypatch.setenv(f"GIT_{role}_EMAIL", "test@example.invalid")
-    subprocess.run(["git", "init", "-q", "--initial-branch=main", str(root)], check=True)
+    shutil.copytree(empty_repo, root)
     monkeypatch.chdir(root)
     return root
 
 
 @pytest.fixture
-def run(capsys: pytest.CaptureFixture[str]) -> Callable[..., Result]:
+def run(capsys: pytest.CaptureFixture[str]) -> Run:
     """`run(*argv)` calls `cli.main` and returns its exit code with what it printed."""
 
     def call(*argv: str) -> Result:
