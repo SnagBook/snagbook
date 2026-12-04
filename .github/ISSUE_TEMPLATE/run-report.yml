@@ -1,0 +1,37 @@
+name: Run report
+description: You ran snagbook under an agent, on a real ledger, or in a benchmark. Tell us what happened.
+labels: [run report]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What you ran
+      options:
+        - The skills under an agent other than Claude Code
+        - The skills under Claude Code
+        - snagbook on an existing ledger
+        - A benchmark
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Agent, model and snagbook version
+      placeholder: Codex CLI 1.2, gpt-x, snagbook 0.2.1
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What you asked, and what the agent or the command did
+      description: Paste the commands it ran and the entry files it wrote, if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: wrong
+    attributes:
+      label: What went wrong or surprised you
+  - type: textarea
+    id: numbers
+    attributes:
+      label: For a benchmark, the numbers and how to rerun them

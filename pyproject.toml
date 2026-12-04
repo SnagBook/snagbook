@@ -24,8 +24,8 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/Nezhinskiy/snagbook"
-Source = "https://github.com/Nezhinskiy/snagbook"
+Homepage = "https://github.com/SnagBook/snagbook"
+Source = "https://github.com/SnagBook/snagbook"
 
 [project.scripts]
 snagbook = "snagbook.cli:main"

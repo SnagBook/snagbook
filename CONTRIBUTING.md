@@ -1,0 +1,58 @@
+# Contributing to snagbook
+
+Thank you for looking. The most useful help right now is not new features. It is evidence: running
+snagbook where its author has not, and measuring what it claims.
+
+## Where help counts most
+
+- **Other agents.** The skills have only been run under Claude Code. Install snagbook, copy
+  `skills/*` into the skills directory of Codex, Cursor, Gemini CLI or another agent, ask it to file
+  and close a bug, and open a *Run report* issue with what it did and what it got wrong.
+- **Benchmarks.** Two claims are still unmeasured: that filing a finding instead of fixing it keeps
+  a change small through review rounds, and that `fold-in` gets open entries into the next plan. A
+  repeatable setup for either, with the numbers and the script, is welcome as an issue first, then
+  a pull request under `bench/`.
+- **Real ledgers.** If you keep bugs or debt as Markdown files already, run `snagbook bugs check`
+  and `snagbook debt check` on a copy and report what it refuses that it should read.
+- **Platforms.** Windows paths, case folding and console encodings get the least use. A failing
+  case on any platform is a good bug report.
+
+## Reporting a bug
+
+Open a *Bug report* issue with `snagbook --version`, your OS and Python version, the exact command
+and its full output, and what you expected. A ledger that reproduces it, cut down to a few files,
+helps most.
+
+## Working on the code
+
+```text
+git clone https://github.com/SnagBook/snagbook
+cd snagbook
+uv sync --locked
+uv run pytest -q --cov
+uv run ruff check . && uv run ruff format --check .
+uv run mypy
+```
+
+Before you open a pull request, all four must pass. What CI expects beyond that:
+
+- **No runtime dependencies.** The package uses the Python standard library only, on Python 3.11
+  and newer.
+- **Full coverage.** Line and branch coverage stays at 100%. A new rule or refusal comes with a
+  test that fails without it.
+- **A reproduced case behind every check.** A new `check` rule names the real case it catches.
+- **Skills pass values through quoted heredocs.** `tests/test_skills.py` enforces this for every
+  command in a skill: a title, an area or a path is data and must never reach the shell unquoted.
+- **The repository gate.** CI refuses some words and home-directory paths in any file, commit
+  message or branch name. If it fails, the log names the file and the list line; ask in the pull
+  request if the reason is unclear.
+
+Keep a pull request to one change and say how you checked it. Pull requests land by fast-forward,
+so rebase on `main` rather than merging it in.
+
+Using a coding agent to write your change is fine. You are still the author: read the diff, and run
+the checks yourself.
+
+## License
+
+By contributing you agree that your work is released under the [MIT License](LICENSE).

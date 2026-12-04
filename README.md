@@ -1,6 +1,6 @@
 # snagbook
 
-[![ci](https://github.com/Nezhinskiy/snagbook/actions/workflows/ci.yml/badge.svg)](https://github.com/Nezhinskiy/snagbook/actions/workflows/ci.yml)
+[![ci](https://github.com/SnagBook/snagbook/actions/workflows/ci.yml/badge.svg)](https://github.com/SnagBook/snagbook/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
 
@@ -34,8 +34,8 @@ size it was meant to be, and the next plan starts from what is open.
 Install the command and the Claude Code plugin. It needs Python 3.11 or newer, and git:
 
 ```text
-uv tool install git+https://github.com/Nezhinskiy/snagbook
-claude plugin marketplace add Nezhinskiy/snagbook
+uv tool install git+https://github.com/SnagBook/snagbook
+claude plugin marketplace add SnagBook/snagbook
 claude plugin install snagbook@snagbook
 ```
 
@@ -208,7 +208,7 @@ A few lines in a project's workflow, and no reusable workflow to depend on:
 - uses: actions/checkout@v4
   with:
     fetch-depth: 0
-- run: pipx install git+https://github.com/Nezhinskiy/snagbook
+- run: pipx install git+https://github.com/SnagBook/snagbook
 - run: snagbook bugs check --base origin/main
 - run: snagbook debt check --base origin/main
 ```
@@ -246,6 +246,12 @@ its files.
 `snagbook.load_entries("debt")` returns the parsed entries of the project around the working
 directory, the values of `extra_keys` included, for a project's own scripts. It is the one
 public API.
+
+## Contributing
+
+The most useful help is running snagbook where it has not run yet: under other agents, on real
+ledgers, on Windows, and in benchmarks of what it claims. [CONTRIBUTING.md](CONTRIBUTING.md) says
+how.
 
 ## License
 

@@ -7,8 +7,8 @@
   "author": {
     "name": "Nezhinskiy"
   },
-  "homepage": "https://github.com/Nezhinskiy/snagbook",
-  "repository": "https://github.com/Nezhinskiy/snagbook",
+  "homepage": "https://github.com/SnagBook/snagbook",
+  "repository": "https://github.com/SnagBook/snagbook",
   "license": "MIT",
   "keywords": ["bugs", "tech-debt", "ledger", "planning"]
 }

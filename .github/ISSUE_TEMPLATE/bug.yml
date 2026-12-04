@@ -1,0 +1,35 @@
+name: Bug report
+description: snagbook did something wrong, refused something it should read, or crashed.
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: snagbook --version
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: OS and Python version
+      placeholder: macOS 15, Python 3.13
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: The command and its full output
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected instead
+    validations:
+      required: true
+  - type: textarea
+    id: ledger
+    attributes:
+      label: A ledger that reproduces it
+      description: A few entry files, cut down, or the steps that create them from an empty repository.

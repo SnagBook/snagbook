@@ -19,6 +19,8 @@ The first public release: what a review of the whole repository found before pub
 - An `OSError` is reported as the machine's, not as an internal error, and `renumber` searches before
   its first write.
 - The README opens with the problem, a quickstart through the agent, and the evidence with its limits.
+- The repository moves to `github.com/SnagBook/snagbook`; the skills and the install lines say so.
+- CONTRIBUTING and issue templates for bug reports and run reports.
 
 ## 0.2.0
 
