@@ -6,7 +6,7 @@ from snagbook.project import load_entries as _load_entries
 from snagbook.project import load_project as _load_project
 from snagbook.registers import Entry
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 __all__ = ["Entry", "__version__", "load_entries"]
 
 
