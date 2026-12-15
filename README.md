@@ -34,7 +34,7 @@ size it was meant to be, and the next plan starts from what is open.
 Install the command and the Claude Code plugin. It needs Python 3.11 or newer, and git:
 
 ```text
-uv tool install git+https://github.com/SnagBook/snagbook
+uv tool install git+https://github.com/SnagBook/snagbook  # or: pipx install snagbook, or uvx snagbook
 claude plugin marketplace add SnagBook/snagbook
 claude plugin install snagbook@snagbook
 ```
