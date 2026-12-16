@@ -2,6 +2,14 @@
 
 Newest first.
 
+## 0.2.2
+
+- The repository moved to the SnagBook organization: it is now github.com/SnagBook/snagbook, and
+  the plugin installs from the `SnagBook/snagbook` marketplace.
+- The package is on PyPI: `pipx install snagbook`, or `uvx snagbook <command>` to run it without
+  installing. Each release is published from its version tag through trusted publishing, with no
+  stored token.
+
 ## 0.2.1
 
 The first public release: what a review of the whole repository found before publication.
