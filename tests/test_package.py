@@ -78,8 +78,8 @@ def test_version_matches_plugin_manifest() -> None:
 
 
 # GitHub Copilot and the awesome-copilot marketplace read plugin.json at the root, under the Agent
-# Plugins 1.0.0 schema, which allows only these fields. Every field it holds is copied from the
-# Claude Code manifest, so the two cannot drift apart.
+# Plugins 1.0.0 schema, which allows only these fields. Each field the two formats share must hold
+# the same value in both files, or be absent from both; `extensions` is the root file's own.
 AGENT_PLUGINS_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
 AGENT_PLUGINS_FIELDS = {
     "$schema",
@@ -93,6 +93,7 @@ AGENT_PLUGINS_FIELDS = {
     "keywords",
     "extensions",
 }
+SHARED_FIELDS = AGENT_PLUGINS_FIELDS - {"$schema", "extensions"}
 
 
 def test_agent_plugins_manifest_matches_plugin_manifest() -> None:
@@ -101,8 +102,8 @@ def test_agent_plugins_manifest_matches_plugin_manifest() -> None:
     assert agent["$schema"] == AGENT_PLUGINS_SCHEMA
     assert set(agent) <= AGENT_PLUGINS_FIELDS
     assert {"name", "version", "description"} <= set(agent)
-    assert {key: value for key, value in agent.items() if key != "$schema"} == {
-        key: claude.get(key) for key in agent if key != "$schema"
+    assert {key: agent.get(key) for key in SHARED_FIELDS} == {
+        key: claude.get(key) for key in SHARED_FIELDS
     }
 
 

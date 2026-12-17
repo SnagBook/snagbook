@@ -2,7 +2,7 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "snagbook",
   "description": "Bugs and tech debt as plain files in your repo, kept by your coding agent and folded into its next plan.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "author": {
     "name": "Nezhinskiy"
   },

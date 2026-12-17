@@ -53,7 +53,6 @@ jobs:
           test -f "dist/snagbook-$version-py3-none-any.whl"
           test -f "dist/snagbook-$version.tar.gz"
           jq -e --arg v "$version" '.version == $v' .claude-plugin/plugin.json
-          jq -e --arg v "$version" '.version == $v' plugin.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist

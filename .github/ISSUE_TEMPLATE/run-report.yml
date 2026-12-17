@@ -17,7 +17,7 @@ body:
     id: setup
     attributes:
       label: Agent, model and snagbook version
-      placeholder: Codex CLI 1.2, gpt-x, snagbook 0.2.2
+      placeholder: Codex CLI 1.2, gpt-x, snagbook 0.2.3
     validations:
       required: true
   - type: textarea

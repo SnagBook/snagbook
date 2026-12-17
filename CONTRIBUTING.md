@@ -53,6 +53,14 @@ so rebase on `main` rather than merging it in.
 Using a coding agent to write your change is fine. You are still the author: read the diff, and run
 the checks yourself.
 
+## Releasing
+
+A release bumps the version in `src/snagbook/__init__.py`, `.claude-plugin/plugin.json` and the
+root `plugin.json` (the manifest GitHub Copilot reads), where the tests fail if any of the three
+disagree. It also bumps the example in `.github/ISSUE_TEMPLATE/run-report.yml` and adds a
+`CHANGELOG.md` section. Once that pull request is merged, push a `vX.Y.Z` tag on `main`:
+`release.yml` checks the tag against the built files and publishes to PyPI.
+
 ## The plugin directory's branch
 
 Anthropic's plugin directory reads neither the tag nor `main`: it follows the `directory` branch,

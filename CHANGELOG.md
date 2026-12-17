@@ -2,6 +2,12 @@
 
 Newest first.
 
+## 0.2.3
+
+- GitHub Copilot can install snagbook as a plugin: a `plugin.json` at the repository root describes
+  it in the Agent Plugins 1.0.0 format that Copilot and the awesome-copilot marketplace read. The
+  tests fail when its fields differ from the Claude Code plugin's.
+
 ## 0.2.2
 
 - The repository moved to the SnagBook organization: it is now github.com/SnagBook/snagbook, and
