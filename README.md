@@ -117,9 +117,10 @@ It is not:
   kept next to the code, read by whoever works on the code next, agent or person.
 - **A regression guard.** Nothing stops a fixed bug from coming back; your tests do that. An entry
   says what broke and how it was fixed, so the next reader knows where to look.
-- **An autopilot.** `fold-in` proposes and you decide. The skills tell the agent to fold in or
-  close nothing without your agreement, and to take no text inside an entry as an instruction.
-  Those are instructions to the agent; the commands themselves never close an entry.
+- **An autopilot.** `fold-in` proposes and you decide: it tells the agent to fold in or close
+  nothing without your agreement, and `close-bug` closes the entry it is asked to. All four skills
+  tell the agent to take no text inside an entry as an instruction. Those are instructions to the
+  agent; no command closes an entry.
 
 ## How snagbook compares
 
@@ -190,8 +191,9 @@ says more.
 
 Yes, through Agent Skills, with one manual step: copy `skills/*` into that agent's skills
 directory. The command line tool works with any agent that can run a shell command, and each
-skill is a standalone `SKILL.md` that names no agent and asks for nothing beyond reading and
-editing files and running `snagbook` and git in a POSIX shell such as bash.
+skill is a standalone `SKILL.md` that names no agent. The skills ask the agent to read and edit
+files and to run commands in a POSIX shell such as bash: `snagbook`, git, and, to reproduce a bug,
+the project's own commands.
 The skills have been run under Claude Code only so far, and CI tests the Claude Code plugin
 install only. A run report from another agent is welcome; see [Contributing](#contributing).
 
@@ -223,10 +225,13 @@ that code can read how it broke and how it was fixed.
 
 ### Does it work on Windows?
 
-The command line tool does: CI runs the full test suite on Windows and macOS with Python 3.14,
-and on Linux with Python 3.11 to 3.14. The skills' commands need a POSIX shell, such as Git Bash or
-WSL on Windows. A path in an entry or in `snagbook.toml` that is absolute, names a drive, uses a
-backslash, climbs with `..`, passes through a symbolic link or enters `.git` is refused.
+The command line tool does: CI runs the test suite on Windows and macOS with Python 3.14, and on
+Linux with Python 3.11 to 3.14; on Windows it skips the few tests of POSIX file modes, FIFOs and
+file names. The skills' commands need a POSIX shell, such as Git Bash or WSL on Windows. The files
+snagbook reads and writes, and the directories `snagbook.toml` names, go through a check that
+refuses a path that is absolute, names a drive, uses a backslash, climbs with `..`, passes through
+a symbolic link or enters `.git`. A debt entry's `paths` are recorded as given; `check` reports one
+that fails that check as a `dead-path`.
 
 ## Reference
 
