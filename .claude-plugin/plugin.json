@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "snagbook",
+  "displayName": "snagbook",
+  "description": "Teaches your coding agent to keep bugs and tech debt as plain Markdown files in your repository: file what it finds instead of fixing it on the spot, close entries properly, and propose the open ones a planned change could absorb. Needs the snagbook CLI.",
+  "version": "0.2.2",
+  "author": {
+    "name": "SnagBook",
+    "url": "https://github.com/SnagBook"
+  },
+  "homepage": "https://github.com/SnagBook/snagbook",
+  "repository": "https://github.com/SnagBook/snagbook",
+  "documentationUrl": "https://github.com/SnagBook/snagbook#readme",
+  "supportUrl": "https://github.com/SnagBook/snagbook/issues",
+  "privacyPolicyUrl": "https://github.com/SnagBook/snagbook/tree/directory#privacy",
+  "license": "MIT",
+  "keywords": [
+    "bugs",
+    "tech-debt",
+    "ledger",
+    "planning"
+  ]
+}
