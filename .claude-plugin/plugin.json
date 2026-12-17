@@ -3,7 +3,7 @@
   "name": "snagbook",
   "displayName": "snagbook",
   "description": "Teaches your coding agent to keep bugs and tech debt as plain Markdown files in your repository: file what it finds instead of fixing it on the spot, close entries properly, and propose the open ones a planned change could absorb. Needs the snagbook CLI.",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "author": {
     "name": "SnagBook",
     "url": "https://github.com/SnagBook"
