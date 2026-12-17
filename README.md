@@ -3,6 +3,8 @@
 [![ci](https://github.com/SnagBook/snagbook/actions/workflows/ci.yml/badge.svg)](https://github.com/SnagBook/snagbook/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue.svg)
+[![runs on: Linux · macOS · Windows](https://img.shields.io/badge/runs%20on-Linux%20%C2%B7%20macOS%20%C2%B7%20Windows-blue.svg)](#does-it-work-on-windows)
+[![coding agents: any (Agent Skills)](https://img.shields.io/badge/coding%20agents-any%20%28Agent%20Skills%29-blue.svg)](#does-it-work-with-codex-cursor-or-gemini-cli)
 
 **Somewhere for your coding agent to put the findings it should not fix right now.**
 
@@ -115,8 +117,32 @@ It is not:
   kept next to the code, read by whoever works on the code next, agent or person.
 - **A regression guard.** Nothing stops a fixed bug from coming back; your tests do that. An entry
   says what broke and how it was fixed, so the next reader knows where to look.
-- **An autopilot.** `fold-in` proposes and you decide. Nothing is folded into a plan or closed
-  without your agreement, and text inside an entry is never taken as an instruction.
+- **An autopilot.** `fold-in` proposes and you decide. The skills tell the agent to fold in or
+  close nothing without your agreement, and to take no text inside an entry as an instruction.
+  Those are instructions to the agent; the commands themselves never close an entry.
+
+## How snagbook compares
+
+- **GitHub Issues, or any hosted issue tracker.** An issue lives on a server, apart from the code;
+  a snagbook entry is a file in the branch, so it is reviewed in the same pull request as the code
+  it describes, follows the branch it was filed on, and is read by an agent with its file tools or
+  `snagbook tagged`, with no token and no network. An issue tracker is the better choice for
+  reports from users, assignees, notifications, boards, and work that spans repositories.
+- **TODO comments.** A TODO sits on the line it is about and costs nothing. An entry holds what a
+  comment has no room for: the evidence, a suggested fix, a status, a severity, and for debt the
+  impact, size and gate. `snagbook debt touching PATH` finds it before an edit, and `check` reports
+  an identifier named in a text file of the project, tracked or not ignored, that has no entry.
+  A TODO is the better choice for a note that only matters at that one line.
+- **One `BUGS.md` or `TODO.md` file.** snagbook keeps one file per entry, so two branches that
+  file different entries touch different files, apart from the generated index, which
+  `snagbook bugs index` rewrites after a merge. `new` fetches `origin` first and takes a number no
+  branch it can see holds; when two branches still claim one number, `renumber` moves one of
+  them. A single file is simpler while the list is short.
+- **Issue trackers that live inside git.** Tools in this category keep general-purpose issues in
+  the repository's refs or files, with their own commands or interface. snagbook is narrower: two
+  registers shaped for what an agent finds while working, four skills that say how to file and
+  close them, and a check for CI. If you want a full tracker that travels with the repository, one
+  of those fits better.
 
 ## Evidence
 
@@ -136,6 +162,71 @@ The limits, stated plainly: one author and no control group. Most fixed entries 
 that CI runs, so the tests may deserve the credit for the zero. Reading an entry is not proof that
 it helped. The numbers measure the practice before this tool existed, not snagbook. Whether
 `fold-in` gets more entries into plans is not measured yet.
+
+## FAQ
+
+### How do I keep a bug list in my repository?
+
+Install snagbook and run `snagbook bugs new "CSV export drops the last row" --severity medium
+--area export`. The first call creates `docs/bugs/BR-001.md` and the index `docs/bug-reports.md`;
+each bug is one Markdown file with a small frontmatter block, committed like code. With the
+plugin installed you can instead ask your agent to file it. See [Quickstart](#quickstart).
+
+### Can my coding agent track tech debt?
+
+Yes. The `file-debt` skill has the agent run `snagbook debt new`, which records where the debt
+lives, what it costs every later change, its impact and size, and a gate that says when it is
+cheapest to pay. Before editing files, `snagbook debt touching PATH` lists the open debt on them,
+and `fold-in` proposes which of it the change could close.
+
+### Why not GitHub Issues?
+
+Use both: GitHub Issues for what users report and people assign, snagbook for what your agent
+finds in the code while working. An entry is a file in the branch, reviewed with the change and
+readable offline, with no token. [How snagbook compares](#how-snagbook-compares)
+says more.
+
+### Does it work with Codex, Cursor or Gemini CLI?
+
+Yes, through Agent Skills, with one manual step: copy `skills/*` into that agent's skills
+directory. The command line tool works with any agent that can run a shell command, and each
+skill is a standalone `SKILL.md` that names no agent and asks for nothing beyond reading and
+editing files and running `snagbook` and git in a POSIX shell such as bash.
+The skills have been run under Claude Code only so far, and CI tests the Claude Code plugin
+install only. A run report from another agent is welcome; see [Contributing](#contributing).
+
+### Does it need a server, an account or a database?
+
+No. The ledger is Markdown files in your repository, and the tool needs Python 3.11 or newer,
+git, and nothing beyond the Python standard library. Its only network call is a `git fetch
+origin` before `new` and `renumber`, bounded to ten seconds and skipped with `--no-fetch`.
+
+### Can I use it without an AI agent?
+
+Yes. The commands are an ordinary command line tool, and the skills are optional. You can write
+an entry in an editor, then run `snagbook bugs index` and `snagbook bugs check`.
+
+### How do I keep the bug list from drifting out of date?
+
+Run `snagbook bugs check --base origin/main` and `snagbook debt check --base origin/main` in CI.
+They fail on an index that differs from the entries, an identifier with no entry, an entry file
+deleted since the branch point, and open debt that names a path that no longer exists, among the
+rules in [What `check` reports](#what-check-reports). See [In CI](#in-ci).
+
+### What happens to a bug once it is fixed?
+
+Its file stays. The `close-bug` skill has the agent set the status to `fixed`, name the commit or
+pull request in `fixed_in`, and add a `## Fix` section that names the test covering it. No command
+deletes an entry: `renumber` moves one to a new number, `index` refuses to drop a row whose file is
+gone, and `check --base` reports a removal. The next agent to touch
+that code can read how it broke and how it was fixed.
+
+### Does it work on Windows?
+
+The command line tool does: CI runs the full test suite on Windows and macOS with Python 3.14,
+and on Linux with Python 3.11 to 3.14. The skills' commands need a POSIX shell, such as Git Bash or
+WSL on Windows. A path in an entry or in `snagbook.toml` that is absolute, names a drive, uses a
+backslash, climbs with `..`, passes through a symbolic link or enters `.git` is refused.
 
 ## Reference
 
@@ -174,8 +265,8 @@ written as a `FILL:` line.
 
 An entry's status is `open`, `partial`, `fixed` or `rejected` for a bug, and `open`, `done` or
 `dropped` for debt. Either may be `void`, which retires a number and keeps only a title saying
-why. An entry file is never deleted: `index` refuses to drop a row whose file is gone, and
-`check --base` reports the removal.
+why. No command deletes an entry, and `renumber` only moves one: `index` refuses to drop a row
+whose file is gone, and `check --base` reports the removal.
 
 Two queries read across the ledger. `snagbook debt touching PATH ...` prints the open debt whose
 `paths` overlap the given paths, which is what to ask before editing files. `snagbook tagged TAG ...`
@@ -251,7 +342,8 @@ public API.
 
 The most useful help is running snagbook where it has not run yet: under other agents, on real
 ledgers, on Windows, and in benchmarks of what it claims. [CONTRIBUTING.md](CONTRIBUTING.md) says
-how.
+how. Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes; taking part follows
+the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 
