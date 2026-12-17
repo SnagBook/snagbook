@@ -68,9 +68,42 @@ def test_no_arguments_is_a_usage_error(run: Run) -> None:
     refused(run(), "usage: snagbook")
 
 
+def _manifest(*parts: str) -> dict[str, object]:
+    manifest: dict[str, object] = json.loads(ROOT.joinpath(*parts).read_text(encoding="utf-8"))
+    return manifest
+
+
 def test_version_matches_plugin_manifest() -> None:
-    manifest = json.loads((ROOT / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))
-    assert manifest["version"] == snagbook.__version__
+    assert _manifest(".claude-plugin", "plugin.json")["version"] == snagbook.__version__
+
+
+# GitHub Copilot and the awesome-copilot marketplace read plugin.json at the root, under the Agent
+# Plugins 1.0.0 schema, which allows only these fields. Every field it holds is copied from the
+# Claude Code manifest, so the two cannot drift apart.
+AGENT_PLUGINS_SCHEMA = "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json"
+AGENT_PLUGINS_FIELDS = {
+    "$schema",
+    "name",
+    "version",
+    "description",
+    "author",
+    "homepage",
+    "repository",
+    "license",
+    "keywords",
+    "extensions",
+}
+
+
+def test_agent_plugins_manifest_matches_plugin_manifest() -> None:
+    agent = _manifest("plugin.json")
+    claude = _manifest(".claude-plugin", "plugin.json")
+    assert agent["$schema"] == AGENT_PLUGINS_SCHEMA
+    assert set(agent) <= AGENT_PLUGINS_FIELDS
+    assert {"name", "version", "description"} <= set(agent)
+    assert {key: value for key, value in agent.items() if key != "$schema"} == {
+        key: claude.get(key) for key in agent if key != "$schema"
+    }
 
 
 def test_source_imports_only_stdlib() -> None:
