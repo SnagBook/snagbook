@@ -41,6 +41,15 @@ claude plugin marketplace add SnagBook/snagbook
 claude plugin install snagbook@snagbook
 ```
 
+For another agent, install just the four skills with the
+[Skills CLI](https://github.com/vercel-labs/skills), which needs Node.js 22.20 or later. The skills
+still run the `snagbook` command, so keep the `uv tool install` line above:
+
+```text
+npx skills add SnagBook/snagbook --global --agent codex   # Codex
+npx skills add SnagBook/snagbook --global --agent cursor  # Cursor
+```
+
 Then talk to your agent as usual:
 
 - *"That's a real bug, but not this PR's. File it."* The `file-bug` skill reproduces it, runs
