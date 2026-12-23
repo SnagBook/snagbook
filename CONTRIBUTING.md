@@ -67,12 +67,15 @@ Anthropic's plugin directory reads neither the tag nor `main`: it follows the `d
 which holds a skill-only plugin (`.claude-plugin/plugin.json`, the four skills under `skills/`,
 `README.md`, `LICENSE`), because the directory takes only Markdown, text, JSON, YAML and images
 from an organization that is not Verified, and the plugin at the root also ships the Python
-package. Once a release is published, copy the skills from its tag and set the branch's `version`
-to the new one, since a directory install is offered an update only when it changes:
+package. The branch keeps its own wording, because the directory refuses text that `main` needs:
+no install commands, no shell blocks and no shell variables, in the skills or the README. So once
+a release is published, do not copy the skills from its tag. Carry over by hand what changed in
+them, in the branch's wording, and set the branch's `version` to the new one, since a directory
+install is offered an update only when it changes:
 
 ```sh
 git switch directory
-git checkout vX.Y.Z -- skills LICENSE
+git diff vA.B.C vX.Y.Z -- skills LICENSE  # A.B.C: the version the branch holds
 # set "version": "X.Y.Z" in .claude-plugin/plugin.json
 claude plugin validate --profile directory --strict .
 git commit -am "chore: skill-only plugin for the Anthropic directory, from vX.Y.Z"
