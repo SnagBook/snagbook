@@ -18,25 +18,9 @@ This plugin holds four Agent Skills:
 
 ## It needs the snagbook CLI
 
-The skills run the `snagbook` command. It needs Python 3.11 or newer and git. Install it with any
-one of:
-
-```sh
-pipx install snagbook
-uv tool install snagbook
-```
-
-or run it without installing as `uvx snagbook <command>`.
-
-## The full plugin
-
-This skill-only plugin is what the Anthropic plugin directory lists. The same four skills also
-install from the project's own marketplace:
-
-```text
-claude plugin marketplace add SnagBook/snagbook
-claude plugin install snagbook@snagbook
-```
+The skills run the `snagbook` command. It needs Python 3.11 or newer and git. The skills do not set
+it up: you do, by following the project's
+[Quickstart](https://github.com/SnagBook/snagbook#quickstart).
 
 ## Privacy
 
